@@ -1,5 +1,6 @@
 // Roleta "sorteia um rolê": filtros por custo, lugar, tempo e clima.
-// Sorteia ideias do app e também da lista de hobbies, sonhos, lugares, filmes e receitas.
+// Sorteia ideias do app e também da lista de hobbies, sonhos, filmes e receitas.
+// (Restaurantes têm o sorteio próprio, dentro de Lugares.)
 
 import { db } from '../db.js';
 import { esc, embaralhar } from '../util.js';
@@ -19,14 +20,13 @@ const FONTES = {
   ideias: '✨ Ideias do app',
   hobby: '🎨 Hobbies "quero"',
   sonho: '🌍 Um dia…',
-  lugar: '📍 Lugares',
   filme: '🍿 Filmes',
   receita: '🍳 Receitas',
 };
 
 const estado = {
   filtros: { custo: 'qualquer', lugar: 'qualquer', tempo: 'qualquer', clima: 'qualquer' },
-  fontes: { ideias: true, hobby: true, sonho: true, lugar: true, filme: true, receita: true },
+  fontes: { ideias: true, hobby: true, sonho: true, filme: true, receita: true },
   opcoes: [],
   vencedor: null,
   rotacao: 0,
@@ -46,9 +46,6 @@ function montarPool() {
   if (estado.fontes.sonho)
     for (const s of db.lista('sonho').filter((s) => !s.data.feito))
       pool.push({ titulo: s.data.titulo, emoji: { viagem: '✈️', restaurante: '🍽️', show: '🎤', aventura: '🧗', casa: '🏡' }[s.data.categoria] || '🌍', lugar: s.data.categoria === 'casa' ? 'casa' : 'fora', tempo: s.data.categoria === 'viagem' ? 'dia' : null, origem: 'sonho', id: s.id });
-  if (estado.fontes.lugar)
-    for (const l of db.lista('lugar').filter((l) => l.data.status !== 'fomos'))
-      pool.push({ titulo: `Conhecer ${l.data.nome}`, emoji: '📍', custo: l.data.preco ? Math.min(2, l.data.preco) : null, lugar: 'fora', origem: 'lugar', id: l.id });
   if (estado.fontes.filme)
     for (const f of db.lista('filme').filter((f) => f.data.status === 'quero'))
       pool.push({ titulo: `Assistir ${f.data.titulo}`, emoji: f.data.tipo === 'serie' ? '📺' : '🍿', custo: 0, lugar: 'casa', tempo: f.data.tipo === 'serie' ? 'tarde' : 'rapido', origem: 'filme', id: f.id });
@@ -100,7 +97,7 @@ function novasOpcoes() {
 }
 
 function descricaoFonte(o) {
-  return { ideias: 'Ideia do app', hobby: 'Da lista de hobbies', sonho: 'Da lista "Um dia a gente vai…"', lugar: 'Da lista de lugares', filme: 'Da fila de filmes', receita: 'Das receitas' }[o.origem];
+  return { ideias: 'Ideia do app', hobby: 'Da lista de hobbies', sonho: 'Da lista "Um dia a gente vai…"', filme: 'Da fila de filmes', receita: 'Das receitas' }[o.origem];
 }
 
 function resultadoHTML(o) {

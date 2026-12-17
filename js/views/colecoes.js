@@ -6,6 +6,7 @@ import { icone, avatar, estrelas, abrirSheet, toast, celebrar, abrirFormulario, 
 import { criarColecao, chip, thumb, linhaDetalhe, blocoTexto } from '../colecao.js';
 import { IDEIAS_HOBBIES } from '../dados.js';
 import { LIMEIRA } from '../limeira.js';
+import { cartaoCinema, abrirCinema } from '../cinema.js';
 
 const PESSOAS = ['gabriel', 'amanda'];
 const opcaoDe = (lista, v) => lista.find((o) => String(o.v) === String(v));
@@ -373,6 +374,14 @@ export const filmes = criarColecao({
   tituloDe: (it) => it.data.titulo,
   emojiDe: (it) => opcaoDe(TIPOS_FILME, it.data.tipo)?.e || '🎬',
   padrao: () => ({ tipo: 'filme', status: 'quero' }),
+  extraTopo: () => cartaoCinema(),
+  aoClicar: (e) => {
+    if (e.target.closest('[data-acao="cinema"]')) {
+      abrirCinema();
+      return true;
+    }
+    return false;
+  },
   campos: () => [
     { nome: 'titulo', tipo: 'texto', rotulo: 'Título', obrigatorio: true, max: 100 },
     { nome: 'tipo', tipo: 'escolha', rotulo: 'Tipo', opcoes: TIPOS_FILME, grade: true },
@@ -746,6 +755,98 @@ function abrirSugestoesLimeira(ctx) {
   });
 }
 
+// ---------- sorteio de restaurante: só entre os lugares de comer que a gente salvou
+const TIPOS_COMER = ['restaurante', 'pizzaria', 'japones', 'churrascaria', 'lanche', 'pastel', 'acai', 'sorvete', 'doce', 'cafe', 'padaria'];
+const filtroSorteio = { status: 'todos', preco: 'todos', tipo: 'todos' };
+const lugaresDeComer = () => db.lista('lugar').filter((l) => TIPOS_COMER.includes(l.data.tipo));
+
+function abrirSorteioRestaurante(ctx) {
+  const tiposNossos = TIPOS_LUGAR.filter((t) => lugaresDeComer().some((l) => l.data.tipo === t.v));
+  const candidatos = () =>
+    lugaresDeComer().filter(
+      (l) =>
+        (filtroSorteio.status === 'todos' || (filtroSorteio.status === 'fomos' ? l.data.status === 'fomos' : l.data.status !== 'fomos')) &&
+        (filtroSorteio.preco === 'todos' || Number(l.data.preco) <= Number(filtroSorteio.preco)) &&
+        (filtroSorteio.tipo === 'todos' || l.data.tipo === filtroSorteio.tipo) &&
+        !(filtroSorteio.status === 'fomos' && l.data.voltaria === 'nao')
+    );
+  const chips = (nome, opcoes) =>
+    `<div class="chips-rolagem" data-filtro-sorteio="${nome}">${opcoes.map((o) => `<button type="button" class="chip-filtro ${String(filtroSorteio[nome]) === String(o.v) ? 'ativo' : ''}" data-v="${esc(o.v)}">${o.l}</button>`).join('')}</div>`;
+
+  abrirSheet({
+    titulo: '🎲 Sortear um restaurante nosso',
+    classe: 'sheet-sorteio',
+    html: `<p class="texto-2">Só entre os lugares de comer que a gente salvou. Sem briga de "decide você" 😄</p>
+      ${chips('status', [{ v: 'todos', l: 'Todos' }, { v: 'quero', l: '📌 Quero ir' }, { v: 'fomos', l: '✅ Já fomos' }])}
+      ${chips('preco', [{ v: 'todos', l: 'Qualquer preço' }, { v: 1, l: 'Até $' }, { v: 2, l: 'Até $$' }])}
+      ${tiposNossos.length > 1 ? chips('tipo', [{ v: 'todos', l: 'Qualquer tipo' }, ...tiposNossos.map((t) => ({ v: t.v, l: `${t.e} ${t.l}` }))]) : ''}
+      <div class="sorteio-palco" data-palco><div class="sorteio-emoji">🍽️</div><p class="sorteio-nome" data-nome-sorteio></p><p class="texto-2 pequeno" data-qtd-sorteio></p></div>
+      <div data-resultado-sorteio></div>
+      <button type="button" class="btn btn-primario btn-bloco" data-sortear>🎲 Sortear</button>`,
+    aoAbrir: (sheet, fechar) => {
+      const palco = sheet.querySelector('[data-palco]');
+      const nome = sheet.querySelector('[data-nome-sorteio]');
+      const qtd = sheet.querySelector('[data-qtd-sorteio]');
+      const res = sheet.querySelector('[data-resultado-sorteio]');
+      const botao = sheet.querySelector('[data-sortear]');
+      let girando = false;
+      const atualizarQtd = () => {
+        const n = candidatos().length;
+        qtd.textContent = n ? `${n} ${n === 1 ? 'opção' : 'opções'} no sorteio` : 'Nenhum lugar com esses filtros';
+        botao.disabled = !n;
+      };
+      atualizarQtd();
+      sheet.addEventListener('click', (e) => {
+        const f = e.target.closest('[data-filtro-sorteio] [data-v]');
+        if (f && !girando) {
+          const grupo = f.parentElement;
+          filtroSorteio[grupo.dataset.filtroSorteio] = f.dataset.v;
+          grupo.querySelectorAll('.chip-filtro').forEach((c) => c.classList.toggle('ativo', c === f));
+          vibrar();
+          return atualizarQtd();
+        }
+        const ver = e.target.closest('[data-ver-sorteado]');
+        if (ver) {
+          const it = db.item(ver.dataset.verSorteado);
+          fechar();
+          if (it) setTimeout(() => lugares.detalhe(it, ctx), 250);
+          return;
+        }
+        if (!e.target.closest('[data-sortear]') || girando) return;
+        const lista = candidatos();
+        if (!lista.length) return toast('Nenhum lugar com esses filtros', 'erro');
+        const vencedor = lista[Math.floor(Math.random() * lista.length)];
+        girando = true;
+        botao.disabled = true;
+        res.innerHTML = '';
+        palco.classList.remove('venceu');
+        palco.classList.add('girando');
+        let passo = 0;
+        const total = 16 + Math.floor(Math.random() * 6);
+        const tick = () => {
+          const atual = passo >= total ? vencedor : lista[Math.floor(Math.random() * lista.length)];
+          palco.querySelector('.sorteio-emoji').textContent = emojiTipo(atual.data.tipo);
+          nome.textContent = atual.data.nome;
+          vibrar(8);
+          if (passo++ < total) return setTimeout(tick, 50 + passo * passo * 1.1);
+          girando = false;
+          botao.disabled = false;
+          botao.textContent = '🎲 Sortear de novo';
+          palco.classList.remove('girando');
+          palco.classList.add('venceu');
+          celebrar(['🍽️', '💛', '✨']);
+          const d = vencedor.data;
+          res.innerHTML = `<div class="item-meta sorteio-meta">${d.status === 'fomos' ? chip('✅ Já fomos', 'chip-ok') : chip('📌 Ainda não fomos')}${d.preco ? chip(precoCurto(d.preco)) : ''}${d.bairro ? chip(esc(d.bairro)) : ''}</div>
+            ${d.pedir ? `<p class="texto-2 sorteio-pedir">💡 Pedir: ${esc(d.pedir)}</p>` : ''}
+            <h3 class="grupo-titulo">Como chegar</h3>${botoesRota(d)}
+            <button type="button" class="btn btn-suave btn-bloco" data-ver-sorteado="${esc(vencedor.id)}">Ver tudo sobre o lugar</button>`;
+        };
+        tick();
+      });
+    },
+  });
+}
+
 export const lugares = criarColecao({
   kind: 'lugar',
   modulo: 'lugares',
@@ -812,8 +913,21 @@ export const lugares = criarColecao({
       <span class="card-ideias-emojis">🍕🍔🍦</span>
       <span class="card-ideias-texto"><strong>Sugestões de Limeira</strong><small>${LIMEIRA.length} lugares, com filtro por tipo, preço e bairro</small></span>
       ${icone('seta', 18)}
-    </button>`,
+    </button>
+    ${
+      lugaresDeComer().length
+        ? `<button type="button" class="card card-ideias card-sorteio" data-acao="sortear-restaurante">
+      <span class="card-ideias-emojis">🎲</span>
+      <span class="card-ideias-texto"><strong>Sortear um restaurante nosso</strong><small>Entre os ${lugaresDeComer().length} lugares de comer da nossa lista</small></span>
+      ${icone('seta', 18)}
+    </button>`
+        : ''
+    }`,
   aoClicar: (e, ctx) => {
+    if (e.target.closest('[data-acao="sortear-restaurante"]')) {
+      abrirSorteioRestaurante(ctx);
+      return true;
+    }
     if (e.target.closest('[data-acao="sugestoes-limeira"]')) {
       abrirSugestoesLimeira(ctx);
       return true;

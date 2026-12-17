@@ -10,9 +10,7 @@ create or replace function public.slug_por_email(p_email text)
 returns text language sql immutable as $$
   select case
     when lower(p_email) in ('gabrielchinelatto08@gmail.com') then 'gabriel'
-    when lower(p_email) in ('coloque.o.email.dela@aqui.com') then 'amanda'
-    -- Quando o e-mail dela estiver acima, apague a linha abaixo (assim só os 2 e-mails exatos entram).
-    when lower(p_email) like '%amanda%' then 'amanda'
+    when lower(p_email) in ('carvfamanda@gmail.com') then 'amanda'
     else null
   end;
 $$;

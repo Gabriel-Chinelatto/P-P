@@ -50,6 +50,15 @@ As chaves já foram geradas e estão no `p&p segredos.txt` (fora desta pasta). A
 
 Tudo isso continua no plano grátis (as funções têm 500 mil chamadas por mês; o app usa umas 25 mil).
 
+## 6. Cinema de Limeira (Filmes e séries), uns 3 minutos
+O site do Arcoplex não deixa o app ler a programação direto, então uma função faz a ponte. Ela não usa segredo nenhum.
+1. Em Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor**, com o nome `cinema`: apague o exemplo, cole todo o `supabase/functions/cinema/index.ts` e clique em **Deploy function**.
+2. Abra **Details**, desligue **Verify JWT with legacy secret** (ou "Enforce JWT verification") e clique em **Save changes**.
+3. Pronto: em **Filmes e séries → Cinema de Limeira** aparecem os filmes em cartaz, em pré-venda e em breve.
+
+## 7. E-mail da Amanda (rodar uma vez)
+No **SQL Editor**, rode de novo o `supabase/setup.sql` inteiro (pode rodar quantas vezes quiser). Assim o e-mail dela vira o perfil "amanda".
+
 
 ## Ao publicar uma versão nova
 Aumente o número em `sw.js` (`const VERSAO = 'pp-v1.1.1'`) para os iPhones baixarem a atualização.

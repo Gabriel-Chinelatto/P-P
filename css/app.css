@@ -392,7 +392,25 @@ img[data-foto].carregou { opacity: 1; }
 @keyframes subir { 0% { transform: translate(0, 0) scale(0.6); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(var(--x), -105vh) scale(1.1) rotate(20deg); opacity: 0; } }
 
 /* ---------------------------------------------------------- splash e login */
-.splash { min-height: 100dvh; display: grid; place-items: center; background: var(--bg); }
+/* Tela de abertura: o P, o & e o P chegam, os corações pulsam e tudo some de leve */
+.splash { position: fixed; inset: 0; z-index: 300; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--bg); transition: opacity 0.6s ease, transform 0.6s ease, filter 0.6s ease; }
+.splash.saindo { opacity: 0; transform: scale(1.08); filter: blur(6px); pointer-events: none; }
+.splash-marca { font-family: var(--display); font-weight: 650; font-size: 64px; letter-spacing: -0.02em; color: var(--primary); display: flex; align-items: baseline; }
+.splash-marca span { display: inline-block; opacity: 0; }
+.sp-p1 { animation: sp-esq 0.7s cubic-bezier(0.2, 0.9, 0.25, 1.15) 0.05s forwards; }
+.sp-p2 { animation: sp-dir 0.7s cubic-bezier(0.2, 0.9, 0.25, 1.15) 0.15s forwards; }
+.sp-e { font-style: italic; font-weight: 500; color: var(--accent); margin: 0 2px; animation: sp-e 0.8s cubic-bezier(0.2, 0.9, 0.25, 1.2) 0.4s forwards; }
+@keyframes sp-esq { from { opacity: 0; transform: translateX(-26px); } to { opacity: 1; transform: none; } }
+@keyframes sp-dir { from { opacity: 0; transform: translateX(26px); } to { opacity: 1; transform: none; } }
+@keyframes sp-e { 0% { opacity: 0; transform: scale(0.3) rotate(-40deg); } 70% { opacity: 1; transform: scale(1.15) rotate(6deg); } 100% { opacity: 1; transform: none; } }
+.splash-coracoes { display: flex; gap: 8px; }
+.splash-coracoes i { width: 9px; height: 9px; border-radius: 50%; background: var(--primary); opacity: 0.25; animation: sp-ponto 1.2s ease-in-out infinite; }
+.splash-coracoes i:nth-child(2) { animation-delay: 0.18s; background: var(--accent); }
+.splash-coracoes i:nth-child(3) { animation-delay: 0.36s; }
+@keyframes sp-ponto { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1.25); } }
+#app { animation: app-chega 0.6s ease 0.05s both; }
+body.carregando #app { animation: none; opacity: 0; }
+@keyframes app-chega { from { opacity: 0; transform: translateY(10px) scale(0.99); } to { opacity: 1; transform: none; } }
 .logo-mark { font-family: var(--display); font-weight: 650; font-size: 44px; letter-spacing: -0.02em; color: var(--primary); animation: pulsar-logo 1.6s ease-in-out infinite; }
 .logo-mark span { font-style: italic; font-weight: 500; color: var(--accent); margin: 0 1px; }
 .logo-mark.grande { font-size: 76px; color: #fff; animation: none; text-shadow: 0 6px 30px rgba(120, 20, 50, 0.3); }
@@ -1029,3 +1047,33 @@ img[data-foto].carregou { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* Sorteio de restaurante (dentro de Lugares) */
+.sheet-sorteio .chips-rolagem { margin-top: 10px; }
+.sorteio-palco { margin: 18px 0 14px; padding: 22px 14px; border-radius: 22px; text-align: center; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 22%, var(--surface)), var(--surface)); border: 1px solid var(--line, rgba(0,0,0,.08)); transition: transform .3s ease, box-shadow .3s ease; }
+.sorteio-emoji { font-size: 46px; line-height: 1.1; }
+.sorteio-nome { font-size: 21px; font-weight: 700; margin: 8px 0 4px; min-height: 1.3em; }
+.sorteio-palco.girando .sorteio-emoji, .sorteio-palco.girando .sorteio-nome { animation: sorteio-pisca .12s ease-in-out infinite alternate; }
+.sorteio-palco.venceu { transform: scale(1.03); box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 35%, transparent); }
+.sorteio-palco.venceu .sorteio-emoji { animation: sorteio-pula .6s ease; }
+.sorteio-meta { justify-content: center; margin-bottom: 8px; }
+.sorteio-pedir { text-align: center; }
+.sheet-sorteio [data-sortear] { margin-top: 14px; }
+@keyframes sorteio-pisca { from { opacity: .55; transform: translateY(-2px); } to { opacity: 1; transform: translateY(2px); } }
+@keyframes sorteio-pula { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+
+/* Cinema de Limeira (Filmes e séries) */
+.cine-abas { margin-bottom: 12px; }
+.cine-abas b { font-weight: 700; opacity: .7; margin-left: 2px; }
+.cine-lista { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
+.cine-filme { display: flex; gap: 12px; padding: 10px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line, rgba(0,0,0,.08)); }
+.cine-poster { position: relative; flex: 0 0 84px; height: 124px; border-radius: 12px; overflow: hidden; background: color-mix(in srgb, var(--accent) 15%, var(--surface)); display: grid; place-items: center; font-size: 30px; }
+.cine-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cine-classif { position: absolute; top: 5px; left: 5px; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; color: #fff; background: #555; }
+.cine-classif.c-L { background: #1aa64b; } .cine-classif.c-10 { background: #1b8fd6; } .cine-classif.c-12 { background: #e8b50c; }
+.cine-classif.c-14 { background: #f58220; } .cine-classif.c-16 { background: #d9262c; } .cine-classif.c-18 { background: #111; }
+.cine-info { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cine-info strong { font-size: 16px; line-height: 1.25; }
+.cine-info small { color: var(--text-2); font-size: 13px; }
+.cine-estreia { color: var(--accent) !important; font-weight: 600; }
+.cine-botoes { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; flex-wrap: wrap; }

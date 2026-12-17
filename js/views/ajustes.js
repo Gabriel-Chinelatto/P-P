@@ -8,7 +8,7 @@ import { aplicarTema } from '../tema.js';
 import { ativarNotificacoes, pushAtivo, suportaPush } from '../eventos.js';
 import { LUGARES_LIMEIRA } from '../dados.js';
 
-const VERSAO = '1.3';
+const VERSAO = '1.4';
 
 function instalado() {
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -95,7 +95,7 @@ export function ajustes(el, ctx) {
     </section>
 
     <button type="button" class="btn btn-suave btn-bloco btn-sair" data-acao="sair">${icone('sair', 18)}<span>Sair da conta</span></button>
-    <p class="rodape-app">P&amp;P · feito com 💛 pra ${esc(db.nome('amanda'))} e ${esc(db.nome('gabriel'))} · versão ${VERSAO}</p>
+    <p class="rodape-app">Feito com carinho para o meu Xuxu 💛<br><small>versão ${VERSAO}</small></p>
   </div>`;
 
   hidratarFotos(el);
@@ -222,7 +222,7 @@ async function preencherExemplos(ctx) {
   await add('hobby', { nome: 'Devocional juntos', emoji: '📖', de: 'nosso', status: 'fazendo', custo: 0, onde: 'casa', fe: true, notas: 'Plano de Provérbios: um capítulo por dia.' });
   await add('hobby', { nome: 'Pintura em tela', emoji: '🎨', de: 'nosso', status: 'quero', custo: 1, onde: 'casa' });
   await add('hobby', { nome: 'Noite de fondue de chocolate', emoji: '🫕', de: p, status: 'feito', custo: 2, onde: 'casa', avaliacao: { gabriel: 5, amanda: 5 }, repetir: 'sim' });
-  await add('hobby', { nome: 'Cultivar uma horta', emoji: '🌱', de: eu, status: 'pausado', custo: 1, onde: 'casa' });
+  await add('hobby', { nome: 'Cuidar de plantas juntos', emoji: '🪴', de: eu, status: 'pausado', custo: 1, onde: 'casa' });
   await add('sonho', { titulo: 'Conhecer Gramado no Natal', categoria: 'viagem', quando: 'Um dezembro desses', feito: false });
   await add('sonho', { titulo: 'Ver o pôr do sol em Fernando de Noronha', categoria: 'viagem', feito: false });
   await add('sonho', { titulo: 'Ir num show de louvor juntos', categoria: 'show', feito: true, feito_em: d(-20) });

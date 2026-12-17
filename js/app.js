@@ -182,6 +182,18 @@ function avisarHoraReal() {
   if (rotaAtual().base === 'agora' || rotaAtual().base === 'inicio') render({ manterRolagem: true });
 }
 
+// Tela de abertura: fica pelo menos o tempo da animação e some de leve
+document.body.classList.add('carregando');
+function esconderSplash() {
+  const s = document.getElementById('splash');
+  if (!s || s.classList.contains('saindo')) return;
+  setTimeout(() => {
+    document.body.classList.remove('carregando');
+    s.classList.add('saindo');
+    setTimeout(() => s.remove(), 650);
+  }, Math.max(0, 1300 - performance.now()));
+}
+
 let entrou = false;
 function entrar() {
   aplicarTema(db.eu?.tema || localStorage.getItem('pp-tema') || 'auto');
@@ -189,6 +201,7 @@ function entrar() {
   app.onsubmit = null;
   montarCasca();
   render();
+  esconderSplash();
   if (!entrou) {
     entrou = true;
     // Avisos na hora: tudo o que o outro fizer aparece num balãozinho
@@ -214,6 +227,7 @@ async function iniciar() {
   } catch (e) {
     console.error(e);
     if (db.nuvem && /perfil/.test(e.message)) {
+      esconderSplash();
       app.innerHTML = `<div class="page"><div class="vazio"><div class="vazio-emoji">🔧</div><h3>Falta um passo no banco</h3><p>${e.message}</p><button class="btn btn-suave" onclick="localStorage.clear();location.reload()">Sair e tentar de novo</button></div></div>`;
       return;
     }
@@ -223,7 +237,10 @@ async function iniciar() {
   }
   db.aoMudar(agendarRender);
   if (db.eu) entrar();
-  else login(app, entrar);
+  else {
+    login(app, entrar);
+    esconderSplash();
+  }
 }
 
 iniciar();

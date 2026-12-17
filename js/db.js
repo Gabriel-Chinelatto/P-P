@@ -159,9 +159,58 @@ window.addEventListener('storage', (e) => {
 });
 
 // ---------------------------------------------------------------- nuvem (Supabase)
+// A sessão fica salva no aparelho e se renova sozinha: entrou uma vez, não pede login de novo.
+// Guardamos também uma cópia reserva da sessão. Se a renovação falhar (internet ruim ao abrir,
+// iPhone que pausou o app no meio da renovação), o app tenta de novo com a reserva
+// em vez de mandar para a tela de login.
+const CHAVE_SESSAO = 'pp-sessao';
+const CHAVE_RESERVA = 'pp-sessao-reserva';
+let saindo = false;
+
+const armazenamento = {
+  getItem: (k) => localStorage.getItem(k),
+  setItem: (k, v) => {
+    localStorage.setItem(k, v);
+    if (k === CHAVE_SESSAO) localStorage.setItem(CHAVE_RESERVA, v);
+  },
+  removeItem: (k) => {
+    localStorage.removeItem(k);
+    if (k === CHAVE_SESSAO && saindo) localStorage.removeItem(CHAVE_RESERVA);
+  },
+};
+
+const erroDeRede = (e) => /fetch|network|load failed|timeout|offline|5\d\d/i.test(`${e?.message || ''} ${e?.status || ''} ${e?.name || ''}`);
+
+async function sessaoAtual() {
+  const { data, error } = await sb.auth.getSession();
+  if (data?.session) return data.session;
+  const reserva = (() => {
+    try {
+      return JSON.parse(localStorage.getItem(CHAVE_RESERVA) || 'null');
+    } catch {
+      return null;
+    }
+  })();
+  if (!reserva?.refresh_token) {
+    if (error && erroDeRede(error)) throw new Error('Sem conexão');
+    return null;
+  }
+  // Tem reserva: renova a sessão com ela (até 3 tentativas)
+  for (let i = 0; i < 3; i++) {
+    const r = await sb.auth.refreshSession({ refresh_token: reserva.refresh_token });
+    if (r.data?.session) return r.data.session;
+    if (r.error && !erroDeRede(r.error)) {
+      localStorage.removeItem(CHAVE_RESERVA);
+      return null;
+    }
+    await new Promise((ok) => setTimeout(ok, 1200 * (i + 1)));
+  }
+  throw new Error('Sem conexão');
+}
+
 async function carregarNuvem() {
-  const { data: sessao } = await sb.auth.getSession();
-  const uid = sessao?.session?.user?.id;
+  const sessao = await sessaoAtual();
+  const uid = sessao?.user?.id;
   if (!uid) {
     eu = null;
     return;
@@ -282,7 +331,7 @@ export const db = {
     if (nuvem) {
       const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
       sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-        auth: { persistSession: true, autoRefreshToken: true, storageKey: 'pp-sessao' },
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: CHAVE_SESSAO, storage: armazenamento },
       });
       await carregarNuvem();
     } else {
@@ -331,7 +380,11 @@ export const db = {
     if (nuvem) {
       if (canal) await sb.removeChannel(canal);
       canal = null;
-      await sb.auth.signOut();
+      saindo = true;
+      // 'local': sair neste celular não desconecta o outro aparelho
+      await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+      localStorage.removeItem(CHAVE_RESERVA);
+      saindo = false;
     } else {
       sessionStorage.removeItem('pp-demo-user');
       localStorage.removeItem('pp-demo-user');
