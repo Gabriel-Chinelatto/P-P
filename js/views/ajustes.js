@@ -2,56 +2,13 @@
 
 import { db } from '../db.js';
 import { esc, fmtData, hojeISO } from '../util.js';
-import { icone, avatar, toast, confirmar, comCarregando, celebrar, hidratarFotos, abrirSheet } from '../ui.js';
+import { icone, avatar, toast, confirmar, comCarregando, celebrar, hidratarFotos} from '../ui.js';
 import { cabecalho } from '../colecao.js';
 import { aplicarTema } from '../tema.js';
-import { MODULOS, nomeModulo, SUGESTOES_NOMES } from '../nomes.js';
 import { ativarNotificacoes, pushAtivo, suportaPush } from '../eventos.js';
 import { LUGARES_LIMEIRA } from '../dados.js';
 
-const VERSAO = '1.1';
-
-function editarApelidos() {
-  const chaves = Object.keys(MODULOS);
-  abrirSheet({
-    titulo: 'Nossos apelidos',
-    html: `<p class="texto-2">Troca o nome das partes do app por coisas que só a gente entende. Deixa em branco pra voltar ao normal.</p>
-      <form class="form" data-apelidos>
-        ${chaves
-          .map((k) => {
-            const m = MODULOS[k];
-            const meu = db.casal?.dados?.nomes?.[k] || {};
-            return `<div class="apelido-linha">
-              <span class="apelido-e">${m.emoji}</span>
-              <div class="apelido-campos">
-                <input type="text" name="${k}.titulo" value="${esc(meu.titulo || '')}" placeholder="${esc(m.titulo)}" maxlength="40">
-                <input type="text" name="${k}.sub" value="${esc(meu.sub || '')}" placeholder="${esc(SUGESTOES_NOMES[k] ? 'Ex.: ' + SUGESTOES_NOMES[k] : m.sub)}" maxlength="70" class="apelido-sub">
-              </div>
-            </div>`;
-          })
-          .join('')}
-        <button type="submit" class="btn btn-primario btn-bloco">Salvar nossos apelidos</button>
-      </form>`,
-    aoAbrir: (sheet, fechar) => {
-      sheet.querySelector('form').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const nomes = {};
-        for (const el of e.target.elements) {
-          if (!el.name) continue;
-          const [k, campo] = el.name.split('.');
-          const v = el.value.trim();
-          if (!v) continue;
-          nomes[k] = { ...(nomes[k] || {}), [campo]: v };
-        }
-        comCarregando(e.target.querySelector('[type=submit]'), async () => {
-          await db.salvarDadosCasal({ nomes });
-          toast('Apelidos salvos 💛');
-          fechar();
-        });
-      });
-    },
-  });
-}
+const VERSAO = '1.3';
 
 function instalado() {
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -81,12 +38,6 @@ export function ajustes(el, ctx) {
     <section class="card lista-ajustes">
       <button type="button" class="ajuste-linha ajuste-botao" data-acao="push">${icone('sino', 18)}<span>${pushAtivo() ? '✅ Notificações no celular ligadas' : 'Ligar notificações no celular'}</span>${pushAtivo() ? '' : icone('seta', 16)}</button>
       <p class="texto-2 pequeno ajuste-nota">Tudo o que ${esc(p.nome)} fizer aqui chega pra você ${suportaPush() ? 'como notificação, igual mensagem' : 'quando abrir o app'}. No iPhone, precisa estar instalado na Tela de Início.</p>
-    </section>
-
-    <h3 class="grupo-titulo">Do nosso jeito</h3>
-    <section class="card lista-ajustes">
-      <button type="button" class="ajuste-linha ajuste-botao" data-acao="apelidos">${icone('editar', 18)}<span>Nossos apelidos pras partes do app</span>${icone('seta', 16)}</button>
-      <p class="texto-2 pequeno ajuste-nota">Ex.: "${esc(nomeModulo('receitas').padrao.titulo)}" vira "${esc(SUGESTOES_NOMES.receitas)}".</p>
     </section>
 
     <h3 class="grupo-titulo">Aparência</h3>
@@ -161,7 +112,6 @@ export function ajustes(el, ctx) {
     const a = e.target.closest('[data-acao]');
     if (!a) return;
     const acao = a.dataset.acao;
-    if (acao === 'apelidos') return editarApelidos();
     if (acao === 'tirar-foto') {
       comCarregando(null, async () => {
         const antiga = eu.foto;

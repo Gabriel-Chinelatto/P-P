@@ -184,7 +184,7 @@ function escolherArquivos() {
 }
 
 /** Mostra a prévia e posta. */
-function previaEPostar(fotos, ctx) {
+function previaEPostar(fotos, ctx, tentativa = 1) {
   const urls = { traseira: URL.createObjectURL(fotos.traseira), frontal: URL.createObjectURL(fotos.frontal) };
   abrirSheet({
     titulo: 'Ficou bom?',
@@ -202,7 +202,7 @@ function previaEPostar(fotos, ctx) {
       sheet.addEventListener('click', async (e) => {
         if (e.target.closest('[data-de-novo]')) {
           fechar();
-          setTimeout(() => tirarFoto(ctx), 250);
+          setTimeout(() => tirarFoto(ctx, tentativa + 1), 250);
           return;
         }
         const b = e.target.closest('[data-postar]');
@@ -218,6 +218,7 @@ function previaEPostar(fotos, ctx) {
             legenda: sheet.querySelector('[name=legenda]').value.trim() || null,
             postada_em: new Date().toISOString(),
             atraso_min: est.liberado ? atraso : 0,
+            tentativas: tentativa,
           });
           await db.recarregar(true); // agora a foto do outro pode aparecer
           celebrar(['⚡', '📸', '💛']);
@@ -230,14 +231,14 @@ function previaEPostar(fotos, ctx) {
   });
 }
 
-export async function tirarFoto(ctx = contextoAtual()) {
+export async function tirarFoto(ctx = contextoAtual(), tentativa = 1) {
   let fotos = null;
   const podeCamera = navigator.mediaDevices?.getUserMedia && window.isSecureContext;
   if (podeCamera) {
     fotos = await abrirCamera();
     if (fotos === 'sem-camera') fotos = await escolherArquivos();
   } else fotos = await escolherArquivos();
-  if (fotos) previaEPostar(fotos, ctx);
+  if (fotos) previaEPostar(fotos, ctx, tentativa);
 }
 
 // ---------------------------------------------------------------- cartão de uma foto
@@ -250,7 +251,7 @@ export function cartaoFoto(f, ctx, { compacto = false } = {}) {
   const postada = new Date(d.postada_em || f.created_at);
   const atraso = d.atraso_min > JANELA_MIN ? `<span class="chip chip-atraso">${d.atraso_min >= 60 ? `${Math.floor(d.atraso_min / 60)}h${pad(d.atraso_min % 60)}` : `${d.atraso_min} min`} atrasado</span>` : '<span class="chip chip-ok">⚡ na hora</span>';
   return `<article class="real-card" data-foto-dia="${f.id}">
-    <header class="real-cab">${avatar(autor, 'sm')}<span><strong>${esc(db.nome(autor))}</strong><small>${hhmm(postada)} · ${fmtData(d.dia, { curto: true, ano: false })}</small></span>${atraso}</header>
+    <header class="real-cab">${avatar(autor, 'sm')}<span><strong>${esc(db.nome(autor))}</strong><small>${hhmm(postada)} · ${fmtData(d.dia, { curto: true, ano: false })}${d.tentativas > 1 ? ` · 🔁 ${d.tentativas} tentativas` : ''}</small></span>${atraso}</header>
     <div class="real-foto" data-trocar-mini>
       <img class="real-principal" data-foto="${esc(d.traseira)}" alt="">
       <img class="real-mini" data-foto="${esc(d.frontal)}" alt="">

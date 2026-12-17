@@ -34,26 +34,22 @@ Outra opção é o Netlify, que vocês já usam: basta arrastar a pasta `app/` p
 - Em **Ajustes**, cada um toca em **Ligar notificações no celular** (o iPhone pede permissão).
 - Em **Ajustes → Nossos apelidos**, vocês podem renomear as partes do app (ex.: Receitas → "Nutri e seu potinho cozinhando").
 
-## 5. Notificações no celular (push), uns 15 minutos
-O app já mostra os avisos por dentro. Para chegar **como notificação no iPhone**, falta configurar o servidor uma vez:
-1. **Gerar as chaves VAPID** (um par de chaves só de vocês): rode `npx web-push generate-vapid-keys` ou use https://vapidkeys.com.
-   - A chave **pública** vai em `config.js` (`VAPID_PUBLIC_KEY`).
-   - A chave **privada** fica **só** no Supabase (passo 2). Nunca coloque no site.
-2. Instalar a Supabase CLI e, dentro de `app/`, rodar:
-   ```
-   supabase login
-   supabase link --project-ref SEU-PROJETO
-   supabase secrets set VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:seu@email WEBHOOK_SEGREDO=uma-frase-secreta
-   supabase functions deploy notificar --no-verify-jwt
-   supabase functions deploy momento-do-dia --no-verify-jwt
-   ```
-3. **Webhook** (avisar o outro a cada coisa feita): Supabase → Database → Webhooks → Create.
-   - Tabela `items`, evento **Insert**, tipo **Supabase Edge Functions**, função `notificar`.
-   - Em *HTTP Headers*, adicione `x-pp-segredo` com o mesmo valor do `WEBHOOK_SEGREDO`.
-4. **Hora surpresa do P&P Real**: Database → Extensions, ligue `pg_cron` e `pg_net`. Depois abra `supabase/agendar-momento.sql`, troque `SEU-PROJETO` e `SEU-SEGREDO` e rode no SQL Editor.
-5. Publique de novo o site (com a chave pública no `config.js`) e ligue as notificações em Ajustes nos dois iPhones.
+## 5. Notificações no celular (push), uns 15 minutos, tudo pelo site do Supabase
+As chaves já foram geradas e estão no `p&p segredos.txt` (fora desta pasta). A chave **pública** já está no `config.js`.
 
-Tudo isso continua no plano grátis (as funções têm 500 mil chamadas por mês; o app usa umas 45 mil).
+1. **Publicar as duas funções.** Em Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor**:
+   - Nome `notificar`: apague o exemplo, cole todo o `supabase/functions/notificar/index.ts` e clique em **Deploy function**.
+   - Repita com o nome `momento-do-dia` e o arquivo `supabase/functions/momento-do-dia/index.ts`.
+   - Em cada função, abra **Details** e desligue **Verify JWT with legacy secret** (ou "Enforce JWT verification"). Depois clique em **Save changes**.
+2. **Guardar os segredos.** Em Edge Functions → **Secrets**, adicione os 4 (os valores estão no `p&p segredos.txt`):
+   `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` e `WEBHOOK_SEGREDO`.
+3. **Ligar os avisos.** No **SQL Editor**, rode o arquivo `supabase-notificacoes (TEM SEGREDO).sql`. Ele fica na pasta NAMORO, fora de `app/`, e **nunca vai para o GitHub**. O arquivo faz duas coisas:
+   - cria o gatilho que avisa o outro a cada coisa feita no app;
+   - agenda o aviso da hora surpresa do P&P Real.
+4. **Nos dois iPhones**, abra o app pelo ícone, vá em **Ajustes** e toque em **Ligar notificações no celular**.
+
+Tudo isso continua no plano grátis (as funções têm 500 mil chamadas por mês; o app usa umas 25 mil).
+
 
 ## Ao publicar uma versão nova
 Aumente o número em `sw.js` (`const VERSAO = 'pp-v1.1.1'`) para os iPhones baixarem a atualização.

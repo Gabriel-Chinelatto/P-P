@@ -9,4 +9,4 @@ export const SUPABASE_URL = 'https://wbxkjvsevkjoflvaddme.supabase.co';
 export const SUPABASE_ANON_KEY = 'sb_publishable_FbAwYDfzqbn58ugUdTm6wA_VXwm7mT6';
 
 // Notificações no celular: chave PÚBLICA do par VAPID (a privada fica só no Supabase, como segredo).
-export const VAPID_PUBLIC_KEY = '';
+export const VAPID_PUBLIC_KEY = 'BGe0bGhElk-hljvtBbDTWdWiqJfcTfGwUug2tCBYOhBE72SWUdzr5bUjGbTfm5l91VhZcY40c3k4bzgtWbieMQw';

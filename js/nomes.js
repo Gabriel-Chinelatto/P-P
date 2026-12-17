@@ -1,6 +1,4 @@
-// Nomes das telas. Dá para trocar por apelidos só nossos em Ajustes → "Nossos apelidos".
-
-import { db } from './db.js';
+// Nomes das telas. Os apelidos são decididos pelo Gabriel no chat com o Claude e escritos aqui (não há editor no app).
 
 export const MODULOS = {
   hobbies: { titulo: 'Hobbies', sub: 'O que a gente quer viver junto', emoji: '🎨' },
@@ -20,23 +18,5 @@ export const MODULOS = {
 
 export function nomeModulo(chave) {
   const base = MODULOS[chave] || { titulo: chave, sub: '', emoji: '' };
-  const meu = db.casal?.dados?.nomes?.[chave] || {};
-  return { titulo: meu.titulo || base.titulo, sub: meu.sub || base.sub, subMeu: meu.sub || '', emoji: base.emoji, padrao: base };
+  return { titulo: base.titulo, sub: base.sub, subMeu: '', emoji: base.emoji, padrao: base };
 }
-
-/** Sugestões de apelidos (aparecem como exemplo no editor de Ajustes). */
-export const SUGESTOES_NOMES = {
-  receitas: 'Nutri e seu potinho cozinhando',
-  hobbies: 'Nossas invenções',
-  roleta: 'E hoje, amor?',
-  agora: 'Cadê você agora?',
-  calendario: 'Nosso diário',
-  sonhos: 'Nossa listinha de um dia',
-  lugares: 'Nossa Limeira',
-  cantinho: 'Só nosso',
-  cartas: 'Correio do amor',
-  motivos: 'Potinho do porquê',
-  pergunta: 'Me conta…',
-  filmes: 'Sessão pipoca',
-  presentes: 'Pra acertar sempre',
-};
