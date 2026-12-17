@@ -195,6 +195,10 @@ alter table public.push_inscricoes enable row level security;
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.perfis, public.casal, public.items, public.push_inscricoes to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
+-- As funções do servidor (notificar, momento-do-dia) usam a chave service_role: ela também precisa de acesso
+grant usage on schema public to service_role;
+grant all on public.perfis, public.casal, public.items, public.push_inscricoes to service_role;
+grant usage, select on all sequences in schema public to service_role;
 
 drop policy if exists push_minhas on public.push_inscricoes;
 create policy push_minhas on public.push_inscricoes for all to authenticated
