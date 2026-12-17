@@ -148,8 +148,10 @@ function slides(d) {
 /** Texto do Xuxu do mês (gera uma vez e guarda para os dois). */
 async function textoXuxu(d) {
   const chave = chaveMes(d.ano, d.mes);
-  const salvo = db.lista('retrospectiva').find((r) => r.data.mes === chave);
-  if (salvo?.data.texto) return salvo.data.texto;
+  const salva = () => db.lista('retrospectiva').find((r) => r.data.mes === chave)?.data.texto;
+  if (salva()) return salva();
+  await db.recarregar(true).catch(() => {});
+  if (salva()) return salva();
   const fatos = [
     `Mês: ${MESES[d.mes]} de ${d.ano}.`,
     d.memorias.length && `Memórias: ${d.memorias.map((m) => m.data.titulo).join('; ')}.`,
@@ -160,7 +162,13 @@ async function textoXuxu(d) {
     `Acontecimentos do mês no app:\n${d.eventos.slice(0, 30).map((e) => `- ${db.nome(db.slugDe(e))}: ${e.data.texto}`).join('\n')}`,
   ].filter(Boolean);
   const texto = await chamarXuxu('retrospectiva', { pedido: fatos.join('\n') });
-  db.adicionar('retrospectiva', { mes: chave, texto }).catch(() => {});
+  try {
+    await db.adicionar('retrospectiva', { mes: chave, texto });
+  } catch {
+    // O outro celular gravou primeiro: os dois veem o mesmo texto
+    await db.recarregar(true).catch(() => {});
+    return salva() || texto;
+  }
   return texto;
 }
 
@@ -259,6 +267,16 @@ export function abrirRetrospectiva(ano, mes) {
     const b = barras[i];
     b.style.width = getComputedStyle(b).width;
     b.style.transition = 'none';
+  });
+  // iOS cancela o toque (rolagem do sistema, notificação): só retoma, sem pular story
+  tela.addEventListener('pointercancel', () => {
+    if (!pausado) return;
+    pausado = false;
+    const b = barras[i];
+    b.style.transition = `width ${Math.max(300, restante)}ms linear`;
+    b.style.width = '100%';
+    inicio = performance.now();
+    if (!lista[i].fim) timer = setTimeout(() => ir(i + 1), Math.max(300, restante));
   });
   tela.addEventListener('pointerup', (e) => {
     if (e.target.closest('button') || !pausado) return;

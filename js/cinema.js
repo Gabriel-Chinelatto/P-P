@@ -30,6 +30,8 @@ async function programacao() {
 const naFila = (titulo) => db.lista('filme').find((f) => normalizar(f.data.titulo || '') === normalizar(titulo));
 
 function cartao(f) {
+  const seguro = (u) => (/^https:\/\//i.test(u || '') ? u : SITE);
+  f = { ...f, link: seguro(f.link), poster: f.poster && /^https:\/\//i.test(f.poster) ? f.poster : null };
   const tem = naFila(f.titulo);
   const meta = [f.duracao, f.genero].filter(Boolean).map(esc).join(' · ');
   return `<div class="cine-filme">

@@ -199,6 +199,7 @@ function esconderSplash() {
 
 let entrou = false;
 function entrar() {
+  localStorage.setItem('pp-ja-entrou', '1'); // daqui pra frente o login mostra só "Entrar"
   aplicarTema(db.eu?.tema || localStorage.getItem('pp-tema') || 'auto');
   app.onclick = null;
   app.onsubmit = null;
@@ -236,8 +237,11 @@ async function iniciar() {
       app.innerHTML = `<div class="page"><div class="vazio"><div class="vazio-emoji">🔧</div><h3>Falta um passo no banco</h3><p>${e.message}</p><button class="btn btn-suave" onclick="localStorage.clear();location.reload()">Sair e tentar de novo</button></div></div>`;
       return;
     }
-    toast('Sem conexão. Tentando de novo…', 'erro');
-    setTimeout(iniciar, 4000);
+    // Sem internet: sai da tela de abertura e mostra um aviso que tenta de novo sozinho
+    esconderSplash();
+    app.innerHTML = `<div class="page"><div class="vazio"><div class="vazio-emoji">📶</div><h3>Sem conexão agora</h3><p>Assim que a internet voltar, o P&amp;P abre sozinho.</p><button type="button" class="btn btn-suave" onclick="location.reload()">Tentar de novo</button></div></div>`;
+    clearTimeout(iniciar.t);
+    iniciar.t = setTimeout(iniciar, 5000);
     return;
   }
   db.aoMudar(agendarRender);

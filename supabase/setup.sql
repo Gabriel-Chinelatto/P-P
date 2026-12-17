@@ -56,6 +56,8 @@ create table if not exists public.items (
 );
 create index if not exists items_kind_idx on public.items (kind);
 create index if not exists items_created_idx on public.items (created_at desc);
+-- Uma retrospectiva por mês (os dois celulares podem tentar gerar ao mesmo tempo)
+create unique index if not exists items_retro_mes on public.items ((data ->> 'mes')) where kind = 'retrospectiva';
 
 -- ---------------------------------------------------------------- funções auxiliares
 create or replace function public.eh_membro()
@@ -91,9 +93,19 @@ returns boolean language sql stable security definer set search_path = public as
   );
 $$;
 
+-- Data inválida conta como liberada (nunca deixa um texto estranho travar a leitura de tudo)
+create or replace function public.data_segura(p text)
+returns timestamptz language plpgsql immutable as $$
+begin
+  return p::timestamptz;
+exception when others then
+  return null;
+end;
+$$;
+
 create or replace function public.carta_liberada(p_data jsonb)
 returns boolean language sql stable as $$
-  select nullif(p_data ->> 'abrir_em', '') is null or (p_data ->> 'abrir_em')::timestamptz <= now();
+  select coalesce(public.data_segura(nullif(p_data ->> 'abrir_em', '')) <= now(), true);
 $$;
 
 -- Quem respondeu a pergunta (sem revelar a resposta)
@@ -115,7 +127,7 @@ $$;
 create or replace function public.cartas_fechadas()
 returns table (id uuid, abrir_em timestamptz, autor text)
 language sql stable security definer set search_path = public as $$
-  select i.id, (i.data ->> 'abrir_em')::timestamptz, p.slug
+  select i.id, public.data_segura(i.data ->> 'abrir_em'), p.slug
   from items i join perfis p on p.id = i.created_by
   where public.eh_membro()
     and i.kind = 'carta'
@@ -130,6 +142,10 @@ begin
   new.created_by := old.created_by;
   new.created_at := old.created_at;
   new.kind := old.kind;
+  -- Quem recebeu a cartinha só pode marcar que abriu; o texto continua de quem escreveu
+  if old.kind = 'carta' and old.created_by <> auth.uid() then
+    new.data := old.data || jsonb_build_object('aberta_em', new.data -> 'aberta_em');
+  end if;
   new.updated_at := now();
   return new;
 end;
@@ -221,7 +237,7 @@ drop policy if exists items_editar on public.items;
 create policy items_editar on public.items for update to authenticated using (
   public.eh_membro() and (
     created_by = auth.uid()
-    or kind not in ('carta', 'resposta', 'reserva', 'foto_dia')
+    or kind not in ('carta', 'resposta', 'reserva', 'foto_dia', 'evento')
     or (kind = 'carta' and data ->> 'para' = public.meu_slug() and public.carta_liberada(data))
   )
 ) with check (public.eh_membro());
@@ -231,6 +247,11 @@ create policy items_apagar on public.items for delete to authenticated using (
   public.eh_membro() and (created_by = auth.uid() or kind not in ('carta', 'resposta', 'reserva', 'foto_dia', 'evento'))
 );
 
+revoke execute on function public.slug_por_email(text) from public, anon, authenticated;
+revoke execute on function public.eh_membro(), public.meu_slug(), public.ja_respondi(text), public.ja_respondi_q(text),
+  public.ja_postei(text), public.quem_respondeu(text), public.quem_postou(text), public.cartas_fechadas() from public, anon;
+grant execute on function public.eh_membro(), public.meu_slug(), public.ja_respondi(text), public.ja_respondi_q(text),
+  public.ja_postei(text) to authenticated;
 grant execute on function public.quem_respondeu(text) to authenticated;
 grant execute on function public.quem_postou(text) to authenticated;
 grant execute on function public.cartas_fechadas() to authenticated;
@@ -242,13 +263,20 @@ on conflict (id) do nothing;
 
 drop policy if exists "pp fotos ler" on storage.objects;
 create policy "pp fotos ler" on storage.objects for select to authenticated
-  using (bucket_id = 'fotos' and public.eh_membro());
+  using (
+    bucket_id = 'fotos' and public.eh_membro() and (
+      owner_id = auth.uid()::text
+      or exists (select 1 from public.perfis p where p.foto = storage.objects.name)
+      -- este select passa pelas regras de items: a foto do P&P Real do outro só aparece depois que eu postar a minha
+      or exists (select 1 from public.items i where strpos(i.data::text, storage.objects.name) > 0)
+    )
+  );
 drop policy if exists "pp fotos enviar" on storage.objects;
 create policy "pp fotos enviar" on storage.objects for insert to authenticated
   with check (bucket_id = 'fotos' and public.eh_membro());
 drop policy if exists "pp fotos apagar" on storage.objects;
 create policy "pp fotos apagar" on storage.objects for delete to authenticated
-  using (bucket_id = 'fotos' and public.eh_membro());
+  using (bucket_id = 'fotos' and public.eh_membro() and owner_id = auth.uid()::text);
 
 -- ---------------------------------------------------------------- tempo real (sincroniza na hora)
 do $$
@@ -262,3 +290,4 @@ end $$;
 -- Agora: Authentication > Sign In / Providers > Email: desligue "Confirm email"
 -- (opcional, deixa o primeiro acesso mais simples) e crie as duas contas pelo app.
 -- Depois que as duas existirem, ninguém mais consegue criar conta.
+-- Mais seguro ainda: depois disso, em Authentication > Sign In / Providers, desligue "Allow new users to sign up".

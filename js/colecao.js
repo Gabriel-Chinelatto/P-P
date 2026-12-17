@@ -174,7 +174,9 @@ export function criarColecao(cfg) {
         if (!it) return;
         const rapido = e.target.closest('[data-rapido]');
         if (rapido && cfg.acaoRapida) {
-          comCarregando(null, () => cfg.acaoRapida(it, rapido.dataset.rapido, ctx));
+          if (rapido.dataset.ocupado) return; // evita a mesma ação duas vezes com toques rápidos
+          rapido.dataset.ocupado = '1';
+          comCarregando(null, () => cfg.acaoRapida(it, rapido.dataset.rapido, ctx)).finally?.(() => delete rapido.dataset.ocupado);
           return;
         }
         detalhe(it, ctx);

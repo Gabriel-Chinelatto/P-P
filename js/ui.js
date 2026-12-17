@@ -267,6 +267,7 @@ document.addEventListener('click', (e) => {
 
 // ---------------------------------------------------------------- estrelas
 export function estrelas(n = 0, tam = 14) {
+  n = Math.max(0, Math.min(5, Math.round(Number(n) || 0)));
   if (!n) return '';
   let h = '<span class="estrelas" aria-label="' + n + ' de 5">';
   for (let i = 1; i <= 5; i++) h += `<span class="${i <= n ? 'on' : ''}">${icone('estrela', tam)}</span>`;
@@ -540,7 +541,14 @@ export function abrirFormulario({ titulo, campos, valores = {}, textoSalvar = 'S
             if (c.tipo === 'busca-lugar') for (const k of c.extras || []) final[k] = estado[k] ?? null;
             if (!c.nome || c.tipo === 'html') continue;
             const w = form.querySelector(`.campo-wrap[data-nome="${c.nome}"]`);
-            final[c.nome] = w?.hidden ? null : estado[c.nome] ?? null;
+            // Campo escondido (ex.: notas quando volta pra "Quero ir") guarda o que já tinha: nada some
+            final[c.nome] = w?.hidden ? valores[c.nome] ?? null : estado[c.nome] ?? null;
+            // Notas: manda só as estrelas que mudaram, pra não desfazer a nota que o outro deu enquanto isso
+            if (c.tipo === 'notas' && !w?.hidden && valores[c.nome] && final[c.nome]) {
+              const so = {};
+              for (const p of c.pessoas) if ((final[c.nome][p] ?? null) !== (valores[c.nome][p] ?? null)) so[p] = final[c.nome][p] ?? null;
+              final[c.nome] = { __parcial: true, ...so };
+            }
           }
           await aoSalvar(final);
           salvou = true;

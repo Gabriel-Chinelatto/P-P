@@ -292,11 +292,18 @@ export function ligarAcoesFoto(raiz, ctx) {
       const id = r.closest('[data-foto-dia]').dataset.fotoDia;
       const emoji = r.dataset.reagir;
       const minha = db.lista('reacao').find((x) => x.data.foto === id && db.slugDe(x) === ctx.eu.slug);
+      // Dois toques rápidos não podem criar duas reações
+      if (raiz.dataset.reagindo) return;
+      raiz.dataset.reagindo = '1';
       vibrar();
       comCarregando(null, async () => {
-        if (minha && minha.data.emoji === emoji) await db.remover(minha.id);
-        else if (minha) await db.atualizar(minha.id, { emoji });
-        else await db.adicionar('reacao', { foto: id, emoji, dia: db.item(id)?.data.dia });
+        try {
+          if (minha && minha.data.emoji === emoji) await db.remover(minha.id);
+          else if (minha) await db.atualizar(minha.id, { emoji });
+          else await db.adicionar('reacao', { foto: id, emoji, dia: db.item(id)?.data.dia });
+        } finally {
+          delete raiz.dataset.reagindo;
+        }
       });
     }
   });

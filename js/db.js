@@ -25,6 +25,29 @@ let eu = null;
 let perfis = [];
 let casal = { inicio: null, dados: {} };
 let itens = new Map();
+
+// ---------------------------------------------------------------- limpeza de segurança
+// Campos curtos (emoji, tipo, status…) vão direto para o HTML em vários lugares.
+// Nenhum deles precisa de < > " ' ` &, então tiramos na entrada: assim nada que venha
+// do banco consegue virar código na tela do outro.
+const CAMPOS_CURTOS = ['emoji', 'humor', 'tipo', 'status', 'categoria', 'de', 'onde', 'dono', 'para', 'quando', 'voltaria', 'repetir', 'dificuldade', 'dia', 'mes', 'q'];
+const semHTML = (v) => (typeof v === 'string' ? v.replace(/[<>"'`&]/g, '') : v);
+function limparItem(it) {
+  if (!it || !it.data || typeof it.data !== 'object') return it;
+  for (const c of CAMPOS_CURTOS) if (c in it.data) it.data[c] = semHTML(it.data[c]);
+  for (const c of ['preco', 'custo', 'prioridade']) if (c in it.data && it.data[c] != null && !Number.isFinite(Number(it.data[c]))) it.data[c] = null;
+  for (const c of ['notas', 'avaliacao'])
+    if (it.data[c] && typeof it.data[c] === 'object') for (const k of Object.keys(it.data[c])) it.data[c][k] = Math.max(0, Math.min(5, Number(it.data[c][k]) || 0));
+  // Links: só http(s), nada de javascript:
+  if ('link' in it.data && it.data.link && !/^https?:\/\//i.test(String(it.data.link).trim())) it.data.link = '';
+  // Fotos: só as nossas (caminho do bucket) ou as do modo demonstração
+  if (Array.isArray(it.data.fotos)) it.data.fotos = it.data.fotos.filter((f) => typeof f === 'string' && !/^(https?:|javascript:)/i.test(f));
+  return it;
+}
+function limparPerfil(p) {
+  if (p) for (const c of ['nome', 'tema', 'slug']) p[c] = semHTML(p[c]);
+  return p;
+}
 let canal = null;
 let ultimaCarga = 0;
 let carregouUmaVez = false;
@@ -138,7 +161,7 @@ function carregarLocal() {
   casal = b.casal;
   eu = perfis.find((p) => p.slug === usuarioDemo()) || null;
   itens = new Map();
-  if (eu) for (const it of b.itens) if (visivelLocal(it, b.itens)) itens.set(it.id, it);
+  if (eu) for (const it of b.itens) if (visivelLocal(it, b.itens)) itens.set(it.id, limparItem(it));
   ultimaCarga = Date.now();
 }
 
@@ -170,8 +193,22 @@ let saindo = false;
 const armazenamento = {
   getItem: (k) => localStorage.getItem(k),
   setItem: (k, v) => {
-    localStorage.setItem(k, v);
-    if (k === CHAVE_SESSAO) localStorage.setItem(CHAVE_RESERVA, v);
+    // O login nunca pode deixar de ser salvo: se o armazenamento estiver cheio,
+    // libera espaço apagando o que é só conforto (conversas do Xuxu e cache) e tenta de novo.
+    const gravar = () => {
+      localStorage.setItem(k, v);
+      if (k === CHAVE_SESSAO) localStorage.setItem(CHAVE_RESERVA, v);
+    };
+    try {
+      gravar();
+    } catch {
+      for (const c of Object.keys(localStorage)) if (/^pp-(xuxu|retro|demo-db)/.test(c)) localStorage.removeItem(c);
+      try {
+        gravar();
+      } catch (e) {
+        console.warn('Não consegui guardar a sessão', e);
+      }
+    }
   },
   removeItem: (k) => {
     localStorage.removeItem(k);
@@ -208,6 +245,31 @@ async function sessaoAtual() {
   throw new Error('Sem conexão');
 }
 
+// "Recomeçar do zero": quando o casal.dados.reset_em muda, cada aparelho logado
+// sai da conta e apaga o que guardou (conversas do Xuxu, avisos vistos…), como num primeiro acesso.
+const CHAVE_RESET = 'pp-reset-visto';
+const marcarReset = () => {
+  const r = casal?.dados?.reset_em;
+  if (r) localStorage.setItem(CHAVE_RESET, r);
+};
+// Depois do primeiro acesso, a tela de login mostra só "Entrar"
+export const CHAVE_JA_ENTROU = 'pp-ja-entrou';
+const marcarQueEntrou = () => localStorage.setItem(CHAVE_JA_ENTROU, '1');
+async function recomecarSePreciso() {
+  const r = casal?.dados?.reset_em;
+  if (!eu || !r || localStorage.getItem(CHAVE_RESET) === r) return;
+  if (canal) await sb.removeChannel(canal).catch(() => {});
+  canal = null;
+  saindo = true;
+  await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+  saindo = false;
+  for (const k of Object.keys(localStorage)) if (k.startsWith('pp-')) localStorage.removeItem(k);
+  sessionStorage.clear();
+  localStorage.setItem(CHAVE_RESET, r);
+  eu = null;
+  itens = new Map();
+}
+
 async function carregarNuvem() {
   const sessao = await sessaoAtual();
   const uid = sessao?.user?.id;
@@ -217,7 +279,7 @@ async function carregarNuvem() {
   }
   const [rPerfis, rCasal] = await Promise.all([sb.from('perfis').select('*'), sb.from('casal').select('*').eq('id', 1).maybeSingle()]);
   if (rPerfis.error) throw rPerfis.error;
-  perfis = rPerfis.data || [];
+  perfis = (rPerfis.data || []).map(limparPerfil);
   eu = perfis.find((p) => p.id === uid) || null;
   if (!eu) throw new Error('A conta entrou, mas ainda não tem perfil. Falta rodar o setup.sql no Supabase antes de criar as contas.');
   casal = rCasal.data || { inicio: null, dados: {} };
@@ -228,7 +290,7 @@ async function carregarNuvem() {
     todos.push(...data);
     if (data.length < 1000) break;
   }
-  itens = new Map(todos.map((i) => [i.id, i]));
+  itens = new Map(todos.map((i) => [i.id, limparItem(i)]));
   ultimaCarga = Date.now();
   assinarTempoReal();
 }
@@ -239,7 +301,7 @@ function assinarTempoReal() {
     .channel('pp-mudancas')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, (p) => {
       if (p.eventType === 'DELETE') itens.delete(p.old.id);
-      else itens.set(p.new.id, p.new);
+      else itens.set(p.new.id, limparItem(p.new));
       avisar();
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'casal' }, (p) => {
@@ -248,6 +310,7 @@ function assinarTempoReal() {
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'perfis' }, (p) => {
       if (!p.new) return;
+      limparPerfil(p.new);
       const i = perfis.findIndex((x) => x.id === p.new.id);
       if (i >= 0) perfis[i] = p.new;
       else perfis.push(p.new);
@@ -287,9 +350,16 @@ async function inserir(kind, data) {
   }
   const { data: linha, error } = await sb.from('items').insert({ kind, data }).select().single();
   if (error) throw new Error(traduzirErro(error));
-  itens.set(linha.id, linha);
+  itens.set(linha.id, limparItem(linha));
   avisar();
   return linha;
+}
+
+/** A mesma foto pode estar em dois itens (sonho realizado → memória): só apaga o arquivo se ninguém mais usa. */
+function fotoEmUso(ref, excetoId = null) {
+  if (perfis.some((p) => p.foto === ref)) return true;
+  for (const it of itens.values()) if (it.id !== excetoId && JSON.stringify(it.data).includes(ref)) return true;
+  return false;
 }
 
 // ---------------------------------------------------------------- API pública
@@ -329,11 +399,13 @@ export const db = {
 
   async iniciar() {
     if (nuvem) {
-      const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-      sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm');
+      // Um cliente só, mesmo se a primeira tentativa falhar sem internet
+      if (!sb) sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: CHAVE_SESSAO, storage: armazenamento },
       });
       await carregarNuvem();
+      await recomecarSePreciso();
     } else {
       carregarLocal();
     }
@@ -352,19 +424,39 @@ export const db = {
     const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password: senha });
     if (error) throw new Error(traduzirErro(error));
     await carregarNuvem();
+    marcarReset();
+    marcarQueEntrou();
     for (const it of itens.values()) if (it.kind === 'evento') eventosConhecidos.add(it.id);
     return eu;
   },
 
-  async criarConta(email, senha) {
+  /** Primeiro acesso: se a conta já existe, entra com ela; se não existe, cria. */
+  async primeiroAcesso(email, senha) {
     if (!nuvem) {
       await this.entrar(email, senha);
+      marcarQueEntrou();
       return { confirmar: false };
     }
-    const { data, error } = await sb.auth.signUp({ email: email.trim(), password: senha });
-    if (error) throw new Error(traduzirErro(error));
-    if (!data.session) return { confirmar: true };
+    email = email.trim();
+    const tentativa = await sb.auth.signInWithPassword({ email, password: senha });
+    if (!tentativa.error) {
+      await carregarNuvem();
+      marcarReset();
+      marcarQueEntrou();
+      return { confirmar: false };
+    }
+    if (!/Invalid login credentials/i.test(tentativa.error.message || '')) throw new Error(traduzirErro(tentativa.error));
+    // Não entrou: ou a conta ainda não existe (cria agora) ou a senha está errada
+    const { data, error } = await sb.auth.signUp({ email, password: senha });
+    if (error) {
+      if (/already registered|already been registered|already exists/i.test(error.message || '')) throw new Error('Esse e-mail já tem conta, mas a senha não confere. Confira a senha.');
+      throw new Error(traduzirErro(error));
+    }
+    // Com "Confirm email" desligado, o Supabase devolve um usuário falso sem sessão quando o e-mail já existe
+    if (!data.session) throw new Error('Esse e-mail já tem conta, mas a senha não confere. Confira a senha.');
     await carregarNuvem();
+    marcarReset();
+    marcarQueEntrou();
     return { confirmar: false };
   },
 
@@ -398,8 +490,11 @@ export const db = {
     if (!eu) return;
     if (!forcar && Date.now() - ultimaCarga < 60_000) return;
     try {
-      if (nuvem) await carregarNuvem();
-      else carregarLocal();
+      if (nuvem) {
+        await carregarNuvem();
+        await recomecarSePreciso();
+        if (!eu) return location.reload();
+      } else carregarLocal();
       avisar();
     } catch (e) {
       console.warn('Falha ao recarregar', e);
@@ -423,6 +518,8 @@ export const db = {
   },
 
   async adicionar(kind, data) {
+    data = { ...data };
+    for (const k of Object.keys(data)) if (data[k] && typeof data[k] === 'object' && data[k].__parcial) delete (data[k] = { ...data[k] }).__parcial;
     const it = await inserir(kind, data);
     registrarEvento('criar', kind, null, it);
     return it;
@@ -432,6 +529,13 @@ export const db = {
     const atual = itens.get(id);
     if (!atual) throw new Error('Isso não existe mais.');
     const antes = structuredClone(atual);
+    // Notas parciais (só o que mudou) se juntam com as que já estão salvas
+    patch = { ...patch };
+    for (const k of Object.keys(patch))
+      if (patch[k] && typeof patch[k] === 'object' && patch[k].__parcial) {
+        const { __parcial, ...mudou } = patch[k];
+        patch[k] = { ...(atual.data[k] || {}), ...mudou };
+      }
     const data = { ...atual.data, ...patch };
     let linha;
     if (!nuvem) {
@@ -444,7 +548,7 @@ export const db = {
     } else {
       const r = await sb.from('items').update({ data }).eq('id', id).select().single();
       if (r.error) throw new Error(traduzirErro(r.error));
-      linha = r.data;
+      linha = limparItem(r.data);
       itens.set(linha.id, linha);
       avisar();
     }
@@ -454,7 +558,7 @@ export const db = {
 
   async remover(id) {
     const atual = itens.get(id);
-    const fotos = [...(atual?.data?.fotos || []), atual?.data?.traseira, atual?.data?.frontal].filter(Boolean);
+    const fotos = [...(atual?.data?.fotos || []), atual?.data?.traseira, atual?.data?.frontal].filter((f) => f && !fotoEmUso(f, id));
     if (!nuvem) {
       mudarLocal((b) => {
         b.itens = b.itens.filter((x) => x.id !== id);
@@ -487,7 +591,7 @@ export const db = {
     } else {
       const { data, error } = await sb.from('perfis').update(patch).eq('id', eu.id).select().single();
       if (error) throw new Error(traduzirErro(error));
-      eu = data;
+      eu = limparPerfil(data);
       perfis = perfis.map((p) => (p.id === data.id ? data : p));
       avisar();
     }
@@ -543,7 +647,8 @@ export const db = {
   },
 
   async removerFotos(refs) {
-    if (!nuvem || !refs?.length) return;
+    refs = (refs || []).filter((r) => !fotoEmUso(r));
+    if (!nuvem || !refs.length) return;
     await sb.storage.from('fotos').remove(refs).catch(() => {});
   },
 
@@ -553,7 +658,8 @@ export const db = {
     const faltam = [];
     for (const ref of refs) {
       if (!ref) continue;
-      if (ref.startsWith('data:') || ref.startsWith('http') || ref.startsWith('blob:')) r.set(ref, ref);
+      if (/^https?:|^javascript:/i.test(ref)) continue; // só fotos nossas (bucket) ou do modo demonstração
+      if (ref.startsWith('data:image/') || ref.startsWith('blob:')) r.set(ref, ref);
       else {
         const c = cacheUrls.get(ref);
         if (c && c.expira > Date.now()) r.set(ref, c.url);

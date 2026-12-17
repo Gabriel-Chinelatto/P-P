@@ -73,6 +73,10 @@ export function pergunta(el, ctx, { embutido = false } = {}) {
   const artigo = p.slug === 'amanda' ? 'a' : 'o';
   const pronome = p.slug === 'amanda' ? 'ela' : 'ele';
 
+  // Pergunta extra do Xuxu (a mais recente)
+  const extra = db.lista('pergunta_extra')[0];
+  const qExtra = extra ? `x-${extra.id}` : null;
+
   // Histórico: perguntas anteriores agrupadas
   const porQ = new Map();
   for (const r of todas) {
@@ -87,9 +91,6 @@ export function pergunta(el, ctx, { embutido = false } = {}) {
     .slice(0, 80);
   const doisResponderam = respondidasPelosDois('9999').size;
 
-  // Pergunta extra do Xuxu (a mais recente)
-  const extra = db.lista('pergunta_extra')[0];
-  const qExtra = extra ? `x-${extra.id}` : null;
   const extraMinha = extra && todas.find((r) => r.data.q === qExtra && db.slugDe(r) === ctx.eu.slug);
   const extraDele = extra && todas.find((r) => r.data.q === qExtra && db.slugDe(r) === p.slug);
   const podePedir = !extra || (extraMinha && extraDele);
@@ -179,8 +180,17 @@ export function pergunta(el, ctx, { embutido = false } = {}) {
     if (!t) return toast('Escreve sua resposta primeiro', 'erro');
     const f = e.target.dataset;
     const dados = f.q ? { q: f.q, dia: f.dia, pergunta: f.pergunta, texto: t } : { q: hoje.q, dia: hoje.dia, pergunta: hoje.texto, texto: t };
-    comCarregando(e.target.querySelector('button'), async () => {
-      await db.adicionar('resposta', dados);
+    // No iPhone o teclado segura a tela; sem isso dava pra responder duas vezes
+    e.target.elements.texto.blur();
+    if (e.target.dataset.enviando || db.lista('resposta').some((r) => r.data.q === dados.q && db.slugDe(r) === ctx.eu.slug)) return;
+    e.target.dataset.enviando = '1';
+    const form = e.target;
+    comCarregando(form.querySelector('button'), async () => {
+      try {
+        await db.adicionar('resposta', dados);
+      } finally {
+        delete form.dataset.enviando;
+      }
       await db.recarregar(true); // a resposta do outro só aparece depois que eu respondo
       celebrar(['💬', '💛', '✨']);
     });

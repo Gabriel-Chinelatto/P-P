@@ -144,9 +144,16 @@ function lerConversas() {
   } catch {}
   return lista;
 }
+// Guarda no máximo 60 conversas (as fixadas nunca saem). Se o armazenamento do celular
+// estiver cheio, vai largando as mais antigas: o login (que também fica aqui) vem primeiro.
 const salvarConversas = (l) => {
-  const ordenadas = [...l].sort((a, b) => b.atualizada - a.atualizada).slice(0, 80);
-  localStorage.setItem(chaveConversas(), JSON.stringify(ordenadas.map((c) => ({ ...c, msgs: c.msgs.slice(-80) }))));
+  const ordenadas = [...l].sort((a, b) => (b.fixada - a.fixada) || b.atualizada - a.atualizada);
+  for (const max of [60, 30, 10, 0]) {
+    try {
+      localStorage.setItem(chaveConversas(), JSON.stringify(ordenadas.slice(0, max).map((c) => ({ ...c, msgs: c.msgs.slice(-80) }))));
+      return;
+    } catch {}
+  }
 };
 const novoIdConversa = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 function tituloBase(texto) {
@@ -512,32 +519,4 @@ export function esconderBolhaXuxu(esconder) {
   document.querySelector('.xuxu-bolha')?.classList.toggle('escondida', Boolean(esconder));
 }
 
-// ---------------------------------------------------------------- ajudinhas nas outras abas
-// Cartinha: "Xuxu me ajuda" escreve (ou continua) o texto no formulário.
-document.addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-xuxu-carta]');
-  if (!b || b.disabled) return;
-  const form = b.closest('form');
-  const area = form?.elements.texto;
-  if (!area) return;
-  const para = db.nome(outroDe(db.eu.slug));
-  const rascunho = area.value.trim();
-  const titulo = form.elements.titulo?.value.trim();
-  const quando = form.elements.quando?.value;
-  const pedido = `Cartinha de ${db.nome(db.eu.slug)} para ${para}.${titulo ? ` Título: "${titulo}".` : ''}${quando && form.elements.tipo?.value === 'quando' ? ` É uma carta "abra quando você ${quando === 'outro' ? form.elements.quando_outro?.value || '' : quando}".` : ''}${rascunho ? `\nRascunho até agora:\n${rascunho}` : '\nAinda não escrevi nada.'}`;
-  const rotulo = b.innerHTML;
-  b.disabled = true;
-  b.innerHTML = '<span>O Xuxu está escrevendo…</span>';
-  try {
-    const texto = await chamarXuxu('carta', { pedido });
-    area.value = texto;
-    area.dispatchEvent(new Event('input', { bubbles: true }));
-    area.focus();
-    toast('Pronto! Agora deixa com o seu jeitinho 💌');
-  } catch (err) {
-    toast(err.message, 'erro');
-  } finally {
-    b.disabled = false;
-    b.innerHTML = rotulo;
-  }
-});
+// Cartinhas NÃO têm ajuda do Xuxu: são escritas do coração (decisão do Gabriel, 17/12).

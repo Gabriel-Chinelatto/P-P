@@ -3,7 +3,6 @@
 import { db } from '../db.js';
 import { esc, fmtData, fmtDataHora, diasEntre, pad } from '../util.js';
 import { icone, avatar, abrirSheet, abrirFormulario, toast, celebrar } from '../ui.js';
-import '../xuxu.js';
 import { cabecalho, vazio, botaoAdd, contextoAtual } from '../colecao.js';
 import { registrarAbridor } from '../eventos.js';
 import { PRESETS_CARTA } from '../dados.js';
@@ -49,7 +48,6 @@ function campos(ctx) {
     },
     { nome: 'quando_outro', tipo: 'texto', rotulo: 'Abra quando…', placeholder: 'Ex.: passar na prova', max: 60, mostrarSe: (v) => v.tipo === 'quando' && v.quando === 'outro' },
     { nome: 'texto', tipo: 'area', rotulo: `Para ${ctx.parceiro.nome}`, placeholder: 'Escreve com o coração…', linhas: 9, obrigatorio: true },
-    { nome: 'ajuda_xuxu', tipo: 'html', html: `<button type="button" class="btn btn-suave btn-bloco btn-pequeno btn-xuxu" data-xuxu-carta>✨ <span>Xuxu, me ajuda a escrever</span></button>` },
   ];
 }
 
@@ -204,6 +202,10 @@ export function cartas(el, ctx, { embutido = false } = {}) {
       if (!box || !fechadas.length) return;
       box.innerHTML = fechadas.sort((a, b) => (a.abrir_em < b.abrir_em ? -1 : 1)).map((c) => envelope(c, ctx, { trancada: true })).join('');
       el.querySelector('[data-vazio-recebidas]')?.remove();
+      // Chegou a hora da próxima cartinha com o app aberto? Busca de novo e ela aparece destrancada.
+      clearTimeout(cartas.timer);
+      const falta = new Date(fechadas[0].abrir_em) - Date.now();
+      if (falta > 0 && falta < 86_400_000) cartas.timer = setTimeout(() => db.recarregar(true), falta + 1500);
     });
   }
 

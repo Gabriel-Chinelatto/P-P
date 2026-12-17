@@ -21,8 +21,7 @@ Prefira os lugares da lista deles. Se sugerir um lugar novo, diga que é uma ide
 Formato: curto e bonito de ler no celular. Pode usar **negrito** e listas com "-". Nada de tabelas nem títulos com #.`;
 
 const TAREFAS: Record<string, string> = {
-  chat: 'Converse com quem está falando com você. Se pedirem um date, monte um plano simples (o que fazer, onde, mais ou menos que horas, custo pelo $). Se perguntarem onde comer, escolha 1 a 3 lugares da lista deles e explique o porquê com carinho. Termine às vezes com uma pergunta curta pra ajudar a decidir.',
-  carta: 'Ajude a escrever uma cartinha de amor de quem está falando para a outra pessoa. Escreva em primeira pessoa, como se fosse a própria pessoa escrevendo, com carinho e verdade, usando detalhes reais do contexto. Uns 2 a 4 parágrafos curtos. Se já houver um rascunho, continue e melhore mantendo o jeito da pessoa. Responda SÓ com o texto da carta, sem comentários antes ou depois.',
+  chat: 'Converse com quem está falando com você. Se pedirem um date, monte um plano simples (o que fazer, onde, mais ou menos que horas, custo pelo $). Se perguntarem onde comer, escolha 1 a 3 lugares da lista deles e explique o porquê com carinho. Termine às vezes com uma pergunta curta pra ajudar a decidir. Se pedirem pra você escrever uma cartinha ou mensagem de amor, não escreva por eles: com carinho, diga que cartinha boa é a que vem do coração e, no máximo, lembre momentos reais do contexto que podem inspirar.',
   pergunta: 'Crie UMA pergunta nova e profunda (mas leve) para o casal responder, inspirada no que eles vivem (use o contexto) e diferente das perguntas já feitas. Responda SÓ com a pergunta, numa linha, terminando com "?".',
   presente: 'Sugira 5 ideias de presente para a pessoa que vai ganhar (indicada no pedido), baseadas na lista de desejos, nos hobbies e nas datas que estão chegando. Uma linha por ideia, começando com "-", com um emoji e o porquê em poucas palavras. Inclua pelo menos uma ideia simples feita à mão ou uma experiência juntos.',
   retrospectiva: 'Escreva o resumo carinhoso do mês do casal, para fechar a retrospectiva (estilo Spotify Wrapped). Use os acontecimentos do mês listados no pedido. 1 parágrafo curto (até 70 palavras), caloroso, em segunda pessoa do plural ("vocês"), citando 2 ou 3 momentos reais. Termine com uma frase de bênção ou de esperança para o próximo mês. Responda SÓ com o texto.',
@@ -36,7 +35,13 @@ async function usuario(req: Request) {
   if (!token) return null;
   const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1/user`, { headers: { apikey, Authorization: `Bearer ${token}` } });
   if (!r.ok) return null;
-  return await r.json();
+  const user = await r.json();
+  // Além de logado, precisa ser um dos dois perfis do P&P (as regras do banco decidem)
+  const p = await fetch(`${Deno.env.get('SUPABASE_URL')}/rest/v1/perfis?select=id&id=eq.${encodeURIComponent(user?.id || '')}`, {
+    headers: { apikey, Authorization: `Bearer ${token}` },
+  });
+  const perfis = p.ok ? await p.json() : [];
+  return Array.isArray(perfis) && perfis.length ? user : null;
 }
 
 async function groq(mensagens: { role: string; content: string }[], maximo: number) {
@@ -76,7 +81,7 @@ Deno.serve(async (req) => {
       .map((m: any) => ({ role: m.role, content: corta(m.content, 1500) }));
     if (!historico.length) historico.push({ role: 'user', content: corta(b?.pedido || 'Oi, Xuxu!', 3000) });
 
-    const maximo = { chat: 700, carta: 700, pergunta: 120, presente: 500, retrospectiva: 300 }[tipo] || 600;
+    const maximo = { chat: 700, pergunta: 120, presente: 500, retrospectiva: 300 }[tipo] || 600;
     const texto = await groq([{ role: 'system', content: sistema }, ...historico], maximo);
     return responder({ texto });
   } catch (e) {

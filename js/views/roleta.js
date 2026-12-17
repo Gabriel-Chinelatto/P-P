@@ -116,6 +116,8 @@ function resultadoHTML(o) {
 }
 
 export function roleta(el) {
+  // Chegou novidade do banco no meio do giro: não redesenha (a roda pararia no lugar errado)
+  if (estado.girando && el.querySelector('.roda.girando')) return;
   if (!estado.opcoes.length) novasOpcoes();
   const total = montarPool().length;
   const filtrosAtivos = Object.values(estado.filtros).filter((v) => v !== 'qualquer').length;

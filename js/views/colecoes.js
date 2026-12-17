@@ -620,6 +620,10 @@ function abrirComoChegar(it, detalhe) {
   });
 }
 
+// Um mapa por vez: ao redesenhar, o anterior é desmontado e a posição/zoom continuam onde estavam
+let mapaAtual = null;
+let vistaMapa = null;
+
 async function desenharMapa(container, lista, ctx, { detalhe }) {
   const comPino = lista.filter((it) => it.data.lat != null && it.data.lon != null);
   const semPino = lista.length - comPino.length;
@@ -636,7 +640,12 @@ async function desenharMapa(container, lista, ctx, { detalhe }) {
   if (!alvo || !alvo.isConnected) return;
   alvo.innerHTML = '';
   const escuro = document.documentElement.dataset.theme === 'dark';
+  if (mapaAtual) {
+    vistaMapa = { centro: mapaAtual.getCenter(), zoom: mapaAtual.getZoom() };
+    mapaAtual.remove();
+  }
   const mapa = L.map(alvo, { zoomControl: false, attributionControl: true }).setView([CENTRO.lat, CENTRO.lon], 13);
+  mapaAtual = mapa;
   // Esri "Canvas" (grátis, sem chave): fundo limpo + nomes de ruas por cima
   const tom = escuro ? 'Dark' : 'Light';
   const camada = (nome) => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${tom}_Gray_${nome}/MapServer/tile/{z}/{y}/{x}`;
@@ -656,7 +665,8 @@ async function desenharMapa(container, lista, ctx, { detalhe }) {
     aviso.innerHTML = '<strong>Nosso mapa ainda tá vazio</strong><span>Os lugares que a gente salvar aparecem aqui.</span>';
     alvo.append(aviso);
   }
-  if (pontos.length > 1) mapa.fitBounds(pontos, { padding: [48, 48], maxZoom: 15 });
+  if (vistaMapa) mapa.setView(vistaMapa.centro, vistaMapa.zoom);
+  else if (pontos.length > 1) mapa.fitBounds(pontos, { padding: [48, 48], maxZoom: 15 });
   else if (pontos.length === 1) mapa.setView(pontos[0], 15);
   setTimeout(() => mapa.invalidateSize(), 200);
 }

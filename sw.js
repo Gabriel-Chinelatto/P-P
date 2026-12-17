@@ -1,7 +1,7 @@
 // Service worker do P&P: deixa o app abrir rápido, funcionar com internet fraca
 // e mostra as notificações no celular (push).
 // Ao publicar uma versão nova, aumente o número abaixo.
-const VERSAO = 'pp-v1.6.1';
+const VERSAO = 'pp-v1.7.0';
 
 const ARQUIVOS = [
   './',
@@ -41,7 +41,7 @@ const ARQUIVOS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ARQUIVOS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -80,7 +80,8 @@ self.addEventListener('fetch', (e) => {
   // Arquivos do app: internet primeiro (pega atualizações), cache se estiver sem rede.
   if (url.origin === self.location.origin) {
     e.respondWith(
-      fetch(req)
+      // Pula o cache HTTP do navegador para pegar a versão nova logo
+      (req.mode === 'navigate' ? fetch(req) : fetch(req, { cache: 'no-cache' }))
         .then((resp) => {
           if (resp.ok) {
             const copia = resp.clone();

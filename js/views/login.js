@@ -1,12 +1,13 @@
 // Tela de entrada (e-mail e senha). Só existem dois perfis:
 // o e-mail do Gabriel e o da Amanda (ver slug_por_email no setup.sql).
 
-import { db } from '../db.js';
+import { db, CHAVE_JA_ENTROU } from '../db.js';
 import { esc } from '../util.js';
 import { icone, comCarregando, toast } from '../ui.js';
 
 export function login(el, aoEntrar) {
-  let modo = 'entrar';
+  // Neste aparelho ainda ninguém entrou? Só "Primeiro acesso". Depois disso, só "Entrar".
+  const modo = localStorage.getItem(CHAVE_JA_ENTROU) ? 'entrar' : 'criar';
   let emailDigitado = localStorage.getItem('pp-ultimo-email') || '';
 
   const desenhar = (msg = '', tipo = 'ok') => {
@@ -17,22 +18,13 @@ export function login(el, aoEntrar) {
         <header class="login-marca">
           <img class="login-icone" src="icons/icon-192.png" alt="" width="84" height="84">
           <h1 class="login-logo">P<em>&amp;</em>P</h1>
-          <p class="login-frase">O cantinho da Amanda e do Gabriel</p>
+          <p class="login-frase">App do Papete e do Potinho</p>
         </header>
 
         <form class="login-card" novalidate>
-          ${
-            db.nuvem
-              ? `<div class="login-abas" role="tablist" style="--pos:${criar ? 1 : 0}">
-                  <span class="login-abas-fundo" aria-hidden="true"></span>
-                  <button type="button" role="tab" aria-selected="${!criar}" data-modo="entrar" class="${!criar ? 'ativo' : ''}">Entrar</button>
-                  <button type="button" role="tab" aria-selected="${criar}" data-modo="criar" class="${criar ? 'ativo' : ''}">Primeiro acesso</button>
-                </div>`
-              : ''
-          }
           <div class="login-titulo">
-            <h2>${criar ? 'Criar a sua conta' : 'Bem-vindo de volta'}</h2>
-            <p>${criar ? 'É uma vez só. O app reconhece quem é você pelo e-mail.' : 'Entre com o seu e-mail e a sua senha.'}</p>
+            <h2>${criar ? 'Primeiro acesso' : 'Que bom te ver de novo'}</h2>
+            <p>${criar ? 'É uma vez só: depois disso o app lembra de você. Se ainda não tem senha, a que você colocar aqui vira a sua.' : 'Entre com o seu e-mail e a sua senha.'}</p>
           </div>
 
           <label class="login-campo">
@@ -45,13 +37,13 @@ export function login(el, aoEntrar) {
           </label>
 
           <p class="login-msg ${tipo}" data-msg ${msg ? '' : 'hidden'}>${msg}</p>
-          <button type="submit" class="btn btn-bloco btn-grande login-botao"><span>${criar ? 'Criar minha conta' : 'Entrar'}</span>${icone('seta', 18)}</button>
+          <button type="submit" class="btn btn-bloco btn-grande login-botao"><span>${criar ? 'Começar' : 'Entrar'}</span>${icone('seta', 18)}</button>
         </form>
 
         ${
           !db.nuvem
             ? `<p class="login-teste">${icone('brilho', 14)}<span><strong>Modo de teste:</strong> os dados ficam só neste aparelho. Entre com um e-mail que tenha "amanda" ou "gabriel" e qualquer senha.</span></p>`
-            : `<p class="login-rodape">${icone('cadeado', 13)} Só nós dois têm acesso</p>`
+            : ''
         }
       </div>
     </div>`;
@@ -60,13 +52,6 @@ export function login(el, aoEntrar) {
   desenhar();
 
   el.onclick = (e) => {
-    const m = e.target.closest('[data-modo]');
-    if (m && m.dataset.modo !== modo) {
-      emailDigitado = el.querySelector('[name=email]')?.value || emailDigitado;
-      modo = m.dataset.modo;
-      desenhar();
-      return;
-    }
     const olho = e.target.closest('[data-olho]');
     if (olho) {
       const s = el.querySelector('[name=senha]');
@@ -92,12 +77,8 @@ export function login(el, aoEntrar) {
         await db.entrar(email, senha);
         aoEntrar();
       } else {
-        const r = await db.criarConta(email, senha);
-        if (r.confirmar) {
-          modo = 'entrar';
-          emailDigitado = email;
-          desenhar(`Conta criada! Enviei um link de confirmação para <strong>${esc(email)}</strong>. Confirme e depois entre aqui.`);
-        } else aoEntrar();
+        await db.primeiroAcesso(email, senha);
+        aoEntrar();
       }
     });
   };
