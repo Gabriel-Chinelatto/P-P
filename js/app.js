@@ -85,6 +85,17 @@ function atualizarBadges(ctx) {
     b.hidden = !n;
     b.textContent = n || '';
   });
+  numeroNoIcone(contas.inicio);
+}
+
+// Bolinha vermelha no ícone da Tela de Início = novidades do outro que eu ainda não vi.
+// O número também fica guardado para o sw.js somar +1 a cada notificação com o app fechado.
+function numeroNoIcone(n) {
+  try {
+    if (n > 0) navigator.setAppBadge?.(n)?.catch?.(() => {});
+    else navigator.clearAppBadge?.()?.catch?.(() => {});
+    caches?.open('pp-numero').then((c) => c.put('numero', new Response(String(n || 0)))).catch(() => {});
+  } catch {}
 }
 
 function render({ manterRolagem = false } = {}) {
@@ -247,6 +258,7 @@ async function iniciar() {
   db.aoMudar(agendarRender);
   if (db.eu) entrar();
   else {
+    numeroNoIcone(0);
     login(app, entrar);
     esconderSplash();
   }

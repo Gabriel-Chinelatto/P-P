@@ -1,7 +1,7 @@
 // Service worker do P&P: deixa o app abrir rápido, funcionar com internet fraca
 // e mostra as notificações no celular (push).
 // Ao publicar uma versão nova, aumente o número abaixo.
-const VERSAO = 'pp-v1.7.0';
+const VERSAO = 'pp-v1.7.1';
 
 const ARQUIVOS = [
   './',
@@ -48,7 +48,7 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches
       .keys()
-      .then((chaves) => Promise.all(chaves.filter((k) => k !== VERSAO).map((k) => caches.delete(k))))
+      .then((chaves) => Promise.all(chaves.filter((k) => k !== VERSAO && k !== 'pp-numero').map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -105,16 +105,28 @@ self.addEventListener('push', (e) => {
   }
   const titulo = d.titulo || 'P&P';
   e.waitUntil(
-    self.registration.showNotification(titulo, {
+    Promise.all([somarNoIcone(), self.registration.showNotification(titulo, {
       body: d.corpo || 'Tem novidade no nosso cantinho 💛',
       icon: 'icons/icon-192.png',
       badge: 'icons/icon-192.png',
       tag: d.tag || undefined,
       renotify: Boolean(d.tag),
       data: { rota: d.rota || 'inicio' },
-    })
+    })])
   );
 });
+
+// +1 na bolinha vermelha do ícone (quando o app abre, ele acerta o número de verdade)
+async function somarNoIcone() {
+  try {
+    if (!self.navigator.setAppBadge) return;
+    const c = await caches.open('pp-numero');
+    const r = await c.match('numero');
+    const n = (Number(r ? await r.text() : 0) || 0) + 1;
+    await c.put('numero', new Response(String(n)));
+    await self.navigator.setAppBadge(n);
+  } catch {}
+}
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
