@@ -60,6 +60,12 @@ O site do Arcoplex não deixa o app ler a programação direto, então uma funç
 No **SQL Editor**, rode de novo o `supabase/setup.sql` inteiro (pode rodar quantas vezes quiser). Assim o e-mail dela vira o perfil "amanda".
 
 
+## 8. Xuxu (o assistente, usa o Groq de graça), uns 3 minutos
+1. Em Supabase → **Edge Functions** → **Secrets**, adicione `GROQ_API_KEY` com a chave do Groq (está no `p&p segredos.txt`). Opcional: `GROQ_MODEL` para trocar o modelo (padrão `openai/gpt-oss-120b`).
+2. **Deploy a new function** → **Via Editor**, com o nome `xuxu`: apague o exemplo, cole todo o `supabase/functions/xuxu/index.ts` e clique em **Deploy function**.
+3. Abra **Details**, desligue **Verify JWT with legacy secret** e clique em **Save changes**. (A própria função confere se quem chamou está logado no P&P.)
+4. Pronto: a bolinha do Xuxu, as cartinhas, a pergunta extra, as ideias de presente e a retrospectiva passam a funcionar.
+
 ## Ao publicar uma versão nova
 Aumente o número em `sw.js` (`const VERSAO = 'pp-v1.1.1'`) para os iPhones baixarem a atualização.
 

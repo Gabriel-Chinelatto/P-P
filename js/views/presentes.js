@@ -3,7 +3,8 @@
 
 import { db } from '../db.js';
 import { esc, fmtDinheiro } from '../util.js';
-import { icone, abrirFormulario, toast, comCarregando, vibrar } from '../ui.js';
+import { icone, abrirFormulario, abrirSheet, toast, comCarregando, vibrar } from '../ui.js';
+import { chamarXuxu, mdXuxu } from '../xuxu.js';
 import { cabecalho, vazio, botaoAdd, chip } from '../colecao.js';
 import { nomeModulo } from '../nomes.js';
 
@@ -67,7 +68,8 @@ export function presentes(el, ctx) {
       estado.aba === 'minha'
         ? `${meus.length ? `<div class="lista">${meus.map((it) => cartao(it, { dono: true })).join('')}</div>` : vazio({ emoji: '🎁', titulo: 'Sua lista está vazia', texto: `Anote o que você gostaria de ganhar. ${p.nome} vai ver e pode reservar sem você saber.`, botao: `<button type="button" class="btn btn-primario" data-acao="novo">${icone('add', 18)}<span>Adicionar desejo</span></button>` })}
           <p class="nota-rodape">${icone('cadeado', 14)} Você nunca vê o que ${esc(p.nome)} reservou. A surpresa fica garantida.</p>`
-        : `${dele.length ? `<div class="lista">${dele.map((it) => cartao(it, { dono: false, reservado: Boolean(reservadoPorMim(it.id)) })).join('')}</div>` : vazio({ emoji: '🎁', titulo: `${p.nome} ainda não colocou nada`, texto: 'Quando tiver ideias na lista, elas aparecem aqui.' })}
+        : `<button type="button" class="card card-ideias card-xuxu" data-acao="ideias-xuxu"><span class="card-ideias-emojis">✨</span><span class="card-ideias-texto"><strong>Ideias do Xuxu pra presentear ${esc(p.nome)}</strong><small>Pela lista, pelos hobbies e pelas datas que estão chegando</small></span>${icone('seta', 18)}</button>
+          ${dele.length ? `<div class="lista">${dele.map((it) => cartao(it, { dono: false, reservado: Boolean(reservadoPorMim(it.id)) })).join('')}</div>` : vazio({ emoji: '🎁', titulo: `${p.nome} ainda não colocou nada`, texto: 'Quando tiver ideias na lista, elas aparecem aqui.' })}
           <p class="nota-rodape">🤫 Toque no 🤫 para reservar. ${esc(p.nome)} não fica sabendo.</p>`
     }
   </div>`;
@@ -80,6 +82,7 @@ export function presentes(el, ctx) {
       return;
     }
     if (e.target.closest('[data-link]')) return;
+    if (e.target.closest('[data-acao="ideias-xuxu"]')) return ideiasXuxu(p);
     if (e.target.closest('[data-acao="novo"]')) {
       abrirFormulario({
         titulo: 'Novo desejo',
@@ -132,4 +135,27 @@ export function presentes(el, ctx) {
       });
     }
   };
+}
+
+function ideiasXuxu(p) {
+  abrirSheet({
+    titulo: `✨ Presentes pra ${esc(p.nome)}`,
+    html: `<div class="xuxu-resposta" data-ideias><p class="texto-2">O Xuxu está pensando com carinho…</p><span class="rt-pensando escuro"><i></i><i></i><i></i></span></div>
+      <p class="texto-2 pequeno">🤫 Fica só com você: ${esc(p.nome)} não vê isso.</p>
+      <button type="button" class="btn btn-suave btn-bloco" data-outras>${icone('atualizar', 17)}<span>Outras ideias</span></button>`,
+    aoAbrir: (sheet) => {
+      const alvo = sheet.querySelector('[data-ideias]');
+      const pedir = async () => {
+        alvo.innerHTML = '<p class="texto-2">O Xuxu está pensando com carinho…</p><span class="rt-pensando escuro"><i></i><i></i><i></i></span>';
+        try {
+          const t = await chamarXuxu('presente', { pedido: `Ideias de presente para ${p.nome}, quem vai dar é ${db.nome(db.eu.slug)}. Se pedir de novo, traga ideias diferentes. (pedido ${Date.now() % 1000})` });
+          alvo.innerHTML = mdXuxu(t);
+        } catch (err) {
+          alvo.innerHTML = `<p>${esc(err.message)}</p>`;
+        }
+      };
+      sheet.querySelector('[data-outras]').addEventListener('click', pedir);
+      pedir();
+    },
+  });
 }

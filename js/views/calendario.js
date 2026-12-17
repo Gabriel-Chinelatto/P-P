@@ -6,6 +6,7 @@ import { esc, hojeISO, dataLocal, fmtData, MESES, SEMANA, pad } from '../util.js
 import { icone, avatar, abrirSheet, hidratarFotos, imgFoto } from '../ui.js';
 import { cabecalho } from '../colecao.js';
 import { nomeModulo } from '../nomes.js';
+import { mesLiberado, dadosDoMes } from '../retrospectiva.js';
 import { abrirReferencia } from '../eventos.js';
 import { memorias } from './colecoes.js';
 import { datasNoDia, datasEspeciais, textoContagem, abrirNovaData } from './datas.js';
@@ -96,6 +97,12 @@ export function calendario(el, ctx) {
             </article>`
             )
             .join('')}</div>`
+        : ''
+    }
+
+    ${
+      mesLiberado(ano, mes) && dadosDoMes(ano, mes).eventos.length
+        ? `<button type="button" class="card retro-cartao" data-retro="${ano}-${mes}"><span class="retro-cartao-e">✨</span><span><strong>Retrospectiva de ${MESES[mes]}</strong><small>Ver o nosso mês, estilo stories</small></span>${icone('seta', 18)}</button>`
         : ''
     }
 

@@ -6,6 +6,7 @@ import { icone, avatar, abrirFormulario, toast, celebrar, hidratarFotos } from '
 import { nomeModulo } from '../nomes.js';
 import { naoVistos, abrirCentral, abrirReferencia } from '../eventos.js';
 import { datasEspeciais, textoContagem } from './datas.js';
+import { cartaoRetrospectiva } from '../retrospectiva.js';
 import { estadoPergunta } from './pergunta.js';
 import { cartasNovas } from './cartas.js';
 import { motivoDoDia, motivosNovos } from './motivos.js';
@@ -128,6 +129,8 @@ export function inicio(el, ctx) {
     </header>
 
     ${hero()}
+
+    ${cartaoRetrospectiva()}
 
     ${avisos.length ? `<div class="avisos">${avisos.join('')}</div>` : ''}
 

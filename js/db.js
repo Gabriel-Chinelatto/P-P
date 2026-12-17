@@ -582,6 +582,13 @@ export const db = {
     if (error) throw new Error(traduzirErro(error));
   },
 
+  /** Token da sessão, para chamar as funções do Supabase (o Xuxu). */
+  async token() {
+    if (!sb) return null;
+    const { data } = await sb.auth.getSession();
+    return data.session?.access_token || null;
+  },
+
   exportar() {
     return { exportado_em: new Date().toISOString(), perfis, casal, itens: [...itens.values()] };
   },

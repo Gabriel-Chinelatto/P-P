@@ -7,6 +7,7 @@ import { esc, hojeISO, fmtData, diasEntre, dataLocal } from '../util.js';
 import { icone, avatar, comCarregando, celebrar, toast } from '../ui.js';
 import { cabecalho } from '../colecao.js';
 import { PERGUNTAS } from '../dados.js';
+import { chamarXuxu } from '../xuxu.js';
 
 const TOTAL = PERGUNTAS.length; // 365
 
@@ -19,7 +20,7 @@ function comecoDasPerguntas() {
 function respondidasPelosDois(dia) {
   const porQ = new Map();
   for (const r of db.lista('resposta')) {
-    if (r.data.q == null || (r.data.dia || '') >= dia) continue;
+    if (r.data.q == null || String(r.data.q).startsWith('x-') || (r.data.dia || '') >= dia) continue;
     if (!porQ.has(r.data.q)) porQ.set(r.data.q, new Set());
     porQ.get(r.data.q).add(db.slugDe(r));
   }
@@ -76,7 +77,7 @@ export function pergunta(el, ctx, { embutido = false } = {}) {
   const porQ = new Map();
   for (const r of todas) {
     const chave = r.data.q ?? `d${r.data.dia}`;
-    if (chave === hoje.q) continue;
+    if (chave === hoje.q || chave === qExtra) continue;
     if (!porQ.has(chave)) porQ.set(chave, []);
     porQ.get(chave).push(r);
   }
@@ -85,6 +86,31 @@ export function pergunta(el, ctx, { embutido = false } = {}) {
     .sort((a, b) => (a.dia < b.dia ? 1 : -1))
     .slice(0, 80);
   const doisResponderam = respondidasPelosDois('9999').size;
+
+  // Pergunta extra do Xuxu (a mais recente)
+  const extra = db.lista('pergunta_extra')[0];
+  const qExtra = extra ? `x-${extra.id}` : null;
+  const extraMinha = extra && todas.find((r) => r.data.q === qExtra && db.slugDe(r) === ctx.eu.slug);
+  const extraDele = extra && todas.find((r) => r.data.q === qExtra && db.slugDe(r) === p.slug);
+  const podePedir = !extra || (extraMinha && extraDele);
+  const cardExtra = extra
+    ? `<section class="card pergunta-card pergunta-extra">
+        <span class="pergunta-data">✨ Pergunta extra do Xuxu · ${fmtData(extra.data.dia || extra.created_at, { curto: true, ano: false })}</span>
+        <h2 class="pergunta-texto">${esc(extra.data.texto)}</h2>
+        ${
+          extraMinha
+            ? `<div class="conversa">${bolha(ctx.eu.slug, extraMinha.data.texto, true)}${extraDele ? bolha(p.slug, extraDele.data.texto, false) : `<div class="esperando">${avatar(p.slug, 'sm')}<span>Esperando ${esc(p.nome)} responder<span class="pontinhos"><i></i><i></i><i></i></span></span></div>`}</div>`
+            : `<form class="responder" data-form-resposta data-q="${esc(qExtra)}" data-pergunta="${esc(extra.data.texto)}" data-dia="${esc(extra.data.dia || hojeISO())}">
+                <textarea name="texto" rows="3" placeholder="Minha resposta…" required></textarea>
+                <p class="dica-segredo">${icone('cadeado', 14)} Igual à do dia: a resposta d${artigo} ${esc(p.nome)} só aparece depois da sua.</p>
+                <button type="submit" class="btn btn-primario btn-bloco">Responder</button>
+              </form>`
+        }
+      </section>`
+    : '';
+  const botaoExtra = podePedir
+    ? `<button type="button" class="card card-ideias card-xuxu" data-acao="pergunta-xuxu"><span class="card-ideias-emojis">✨</span><span class="card-ideias-texto"><strong>Quer mais uma? Pede pro Xuxu</strong><small>Uma pergunta nova, pensada no que a gente vive</small></span>${icone('seta', 18)}</button>`
+    : '';
 
   el.innerHTML = `<div class="page ${embutido ? 'page-embutida' : ''}">
     ${embutido ? '' : cabecalho({ titulo: 'Pergunta do dia', sub: 'Uma por dia, pra gente se conhecer ainda mais', voltar: true })}
@@ -105,6 +131,8 @@ export function pergunta(el, ctx, { embutido = false } = {}) {
       }
       <p class="pergunta-rodape">Muda à meia-noite · ${doisResponderam} de ${TOTAL} respondidas pelos dois</p>
     </section>
+    ${cardExtra}
+    ${botaoExtra}
     ${
       historico.length
         ? `<h3 class="grupo-titulo">Nossas respostas</h3>
@@ -133,13 +161,26 @@ export function pergunta(el, ctx, { embutido = false } = {}) {
     });
   }
 
+  el.onclick = (e) => {
+    const b = e.target.closest('[data-acao="pergunta-xuxu"]');
+    if (!b) return;
+    comCarregando(b, async () => {
+      const feitas = [...new Set(todas.map((r) => r.data.pergunta).filter(Boolean)), hoje.texto, ...db.lista('pergunta_extra').map((x) => x.data.texto)].slice(0, 40);
+      const texto = (await chamarXuxu('pergunta', { pedido: `Perguntas que já fizemos (não repita):\n${feitas.map((f) => `- ${f}`).join('\n')}` })).split('\n').find((l) => l.trim()).replace(/^[-*\d.\s"]+|"$/g, '').trim();
+      await db.adicionar('pergunta_extra', { texto, dia: hojeISO() });
+      celebrar(['✨', '💬', '💛']);
+    });
+  };
+
   el.onsubmit = (e) => {
     if (!e.target.matches('[data-form-resposta]')) return;
     e.preventDefault();
     const t = e.target.elements.texto.value.trim();
     if (!t) return toast('Escreve sua resposta primeiro', 'erro');
+    const f = e.target.dataset;
+    const dados = f.q ? { q: f.q, dia: f.dia, pergunta: f.pergunta, texto: t } : { q: hoje.q, dia: hoje.dia, pergunta: hoje.texto, texto: t };
     comCarregando(e.target.querySelector('button'), async () => {
-      await db.adicionar('resposta', { q: hoje.q, dia: hoje.dia, pergunta: hoje.texto, texto: t });
+      await db.adicionar('resposta', dados);
       await db.recarregar(true); // a resposta do outro só aparece depois que eu respondo
       celebrar(['💬', '💛', '✨']);
     });

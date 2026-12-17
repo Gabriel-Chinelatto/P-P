@@ -7,6 +7,7 @@ import { criarColecao, chip, thumb, linhaDetalhe, blocoTexto } from '../colecao.
 import { IDEIAS_HOBBIES } from '../dados.js';
 import { LIMEIRA } from '../limeira.js';
 import { cartaoCinema, abrirCinema } from '../cinema.js';
+import { abrirChatXuxu } from '../xuxu.js';
 
 const PESSOAS = ['gabriel', 'amanda'];
 const opcaoDe = (lista, v) => lista.find((o) => String(o.v) === String(v));
@@ -922,8 +923,17 @@ export const lugares = criarColecao({
       ${icone('seta', 18)}
     </button>`
         : ''
-    }`,
+    }
+    <button type="button" class="card card-ideias card-xuxu" data-acao="xuxu-comer">
+      <span class="card-ideias-emojis">💬</span>
+      <span class="card-ideias-texto"><strong>Onde comer hoje?</strong><small>O Xuxu escolhe com a gente, pela nossa lista</small></span>
+      ${icone('seta', 18)}
+    </button>`,
   aoClicar: (e, ctx) => {
+    if (e.target.closest('[data-acao="xuxu-comer"]')) {
+      abrirChatXuxu('Onde a gente pode comer hoje?');
+      return true;
+    }
     if (e.target.closest('[data-acao="sortear-restaurante"]')) {
       abrirSorteioRestaurante(ctx);
       return true;

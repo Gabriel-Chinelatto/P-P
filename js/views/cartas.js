@@ -3,6 +3,7 @@
 import { db } from '../db.js';
 import { esc, fmtData, fmtDataHora, diasEntre, pad } from '../util.js';
 import { icone, avatar, abrirSheet, abrirFormulario, toast, celebrar } from '../ui.js';
+import '../xuxu.js';
 import { cabecalho, vazio, botaoAdd, contextoAtual } from '../colecao.js';
 import { registrarAbridor } from '../eventos.js';
 import { PRESETS_CARTA } from '../dados.js';
@@ -48,6 +49,7 @@ function campos(ctx) {
     },
     { nome: 'quando_outro', tipo: 'texto', rotulo: 'Abra quando…', placeholder: 'Ex.: passar na prova', max: 60, mostrarSe: (v) => v.tipo === 'quando' && v.quando === 'outro' },
     { nome: 'texto', tipo: 'area', rotulo: `Para ${ctx.parceiro.nome}`, placeholder: 'Escreve com o coração…', linhas: 9, obrigatorio: true },
+    { nome: 'ajuda_xuxu', tipo: 'html', html: `<button type="button" class="btn btn-suave btn-bloco btn-pequeno btn-xuxu" data-xuxu-carta>✨ <span>Xuxu, me ajuda a escrever</span></button>` },
   ];
 }
 

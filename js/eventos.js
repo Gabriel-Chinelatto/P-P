@@ -4,7 +4,7 @@
 
 import { db } from './db.js';
 import { VAPID_PUBLIC_KEY } from '../config.js';
-import { esc, fmtData, fmtRelativo, hojeISO } from './util.js';
+import { esc, fmtData, fmtRelativo, hojeISO, MESES } from './util.js';
 import { icone, avatar, abrirSheet, hidratarFotos, toast, vibrar } from './ui.js';
 
 const ROTAS = {
@@ -23,6 +23,8 @@ const ROTAS = {
   reacao: 'agora',
   comentario: 'agora',
   perfil_foto: 'inicio',
+  pergunta_extra: 'cantinho/pergunta',
+  retrospectiva: 'inicio',
 };
 
 const STATUS_HOBBY = {
@@ -62,6 +64,13 @@ function gerar(acao, kind, antes, depois) {
       case 'foto_dia': texto = d.atraso_min > 2 ? 'Postei nossa foto de hoje (atrasadinho 😅)' : 'Postei nossa foto de hoje na hora! ⚡'; emoji = '📸'; break;
       case 'reacao': texto = `Reagi à sua foto de hoje ${d.emoji}`; emoji = d.emoji || '😍'; break;
       case 'comentario': texto = `Comentei na sua foto: "${d.texto}"`; emoji = '💬'; break;
+      case 'pergunta_extra': texto = 'Pedi uma pergunta extra pro Xuxu. Responde comigo? 💬'; emoji = '✨'; break;
+      case 'retrospectiva': {
+        const [ano, mes] = String(d.mes || '').split('-').map(Number);
+        texto = `A nossa retrospectiva de ${mes ? MESES[mes - 1] : 'mês'} chegou! Vem ver ✨`;
+        emoji = '✨';
+        break;
+      }
       default: return null;
     }
   } else if (acao === 'editar') {

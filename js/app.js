@@ -17,6 +17,8 @@ import { cantinho } from './views/cantinho.js';
 import { cartasNovas } from './views/cartas.js';
 import { motivosNovos } from './views/motivos.js';
 import { nomeModulo } from './nomes.js';
+import { montarXuxu, esconderBolhaXuxu } from './xuxu.js';
+import { avisarRetrospectiva } from './retrospectiva.js';
 
 const ROTAS = { inicio, hobbies, roleta, agora, calendario, cantinho, sonhos, filmes, lugares, presentes, receitas, datas, ajustes };
 // Endereços antigos continuam funcionando
@@ -112,6 +114,7 @@ function render({ manterRolagem = false } = {}) {
 
   const abaAtiva = ABAS.some(([r]) => r === base) ? base : ['hobbies', 'sonhos', 'filmes', 'lugares', 'receitas', 'presentes', 'ajustes'].includes(base) ? 'inicio' : base === 'datas' ? 'calendario' : 'inicio';
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('ativa', t.dataset.tab === abaAtiva));
+  esconderBolhaXuxu(base === 'agora');
   atualizarBadges(ctx);
 }
 
@@ -202,6 +205,8 @@ function entrar() {
   montarCasca();
   render();
   esconderSplash();
+  montarXuxu();
+  setTimeout(avisarRetrospectiva, 1800);
   if (!entrou) {
     entrou = true;
     // Avisos na hora: tudo o que o outro fizer aparece num balãozinho
