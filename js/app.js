@@ -1,0 +1,240 @@
+// P&P: inicialização, rotas e barra de abas.
+
+import { db } from './db.js';
+import { aplicarTema } from './tema.js';
+import { icone, toast, fecharSheets, hidratarFotos, vibrar } from './ui.js';
+import { naoVistos, mostrarBanner, resumoAoAbrir, marcarVisto } from './eventos.js';
+import { login } from './views/login.js';
+import { inicio } from './views/inicio.js';
+import { roleta } from './views/roleta.js';
+import { ajustes } from './views/ajustes.js';
+import { presentes } from './views/presentes.js';
+import { datas } from './views/datas.js';
+import { hobbies, sonhos, filmes, lugares, receitas } from './views/colecoes.js';
+import { calendario } from './views/calendario.js';
+import { agora, agendarAlertaAgora, estadoAgora } from './views/agora.js';
+import { cantinho } from './views/cantinho.js';
+import { cartasNovas } from './views/cartas.js';
+import { motivosNovos } from './views/motivos.js';
+import { nomeModulo } from './nomes.js';
+
+const ROTAS = { inicio, hobbies, roleta, agora, calendario, cantinho, sonhos, filmes, lugares, presentes, receitas, datas, ajustes };
+// Endereços antigos continuam funcionando
+const APELIDOS = {
+  mais: 'inicio',
+  memorias: 'calendario',
+  cartas: 'cantinho/cartas',
+  motivos: 'cantinho/potinho',
+  pergunta: 'cantinho/pergunta',
+};
+const ABAS = [
+  ['inicio', 'inicio', () => 'Início'],
+  ['calendario', 'calendario', () => 'Calendário'],
+  ['roleta', 'roleta', () => 'Roleta'],
+  ['agora', 'agora', () => nomeModulo('agora').titulo],
+  ['cantinho', 'carta', () => 'Cantinho'],
+];
+
+const app = document.getElementById('app');
+let navegou = false;
+let pendente = false;
+let agendado = null;
+
+function rotaAtual() {
+  let r = location.hash.replace(/^#\/?/, '').split('?')[0];
+  if (APELIDOS[r]) r = APELIDOS[r];
+  const [base, sub] = r.split('/');
+  return ROTAS[base] ? { base, sub } : { base: 'inicio', sub: undefined };
+}
+
+function contexto() {
+  const eu = db.eu;
+  const outro = eu.slug === 'gabriel' ? 'amanda' : 'gabriel';
+  const parceiro = db.perfis.find((p) => p.slug === outro) || { slug: outro, id: outro, nome: db.nome(outro) };
+  return { eu, parceiro };
+}
+
+function montarCasca() {
+  app.innerHTML = `
+    <main id="view" class="view" tabindex="-1"></main>
+    <nav class="tabbar" aria-label="Navegação principal">
+      ${ABAS.map(
+        ([rota, ic, nome]) => `<a href="#/${rota}" class="tab ${rota === 'roleta' ? 'tab-roleta' : ''}" data-tab="${rota}" aria-label="${nome()}">
+          <span class="tab-icone">${icone(ic, rota === 'roleta' ? 26 : 24)}</span>
+          <span class="tab-nome">${nome().length > 11 ? nome().slice(0, 10) + '…' : nome()}</span>
+          <span class="tab-badge" hidden></span>
+        </a>`
+      ).join('')}
+    </nav>`;
+}
+
+function atualizarBadges(ctx) {
+  const contas = {
+    inicio: naoVistos().length,
+    cantinho: cartasNovas(ctx).length + motivosNovos(ctx).length,
+    agora: (() => {
+      const e = estadoAgora(ctx);
+      return e.liberado && !e.minha ? '⚡' : 0;
+    })(),
+  };
+  document.querySelectorAll('.tab').forEach((t) => {
+    const b = t.querySelector('.tab-badge');
+    const n = contas[t.dataset.tab];
+    b.hidden = !n;
+    b.textContent = n || '';
+  });
+}
+
+function render({ manterRolagem = false } = {}) {
+  const view = document.getElementById('view');
+  if (!view || !db.eu) return;
+  // Não apaga o que a pessoa está digitando: espera sair do campo.
+  const foco = document.activeElement;
+  if (manterRolagem && foco && view.contains(foco) && foco.matches('input, textarea')) {
+    pendente = true;
+    return;
+  }
+  const { base, sub } = rotaAtual();
+  const chave = `${base}/${sub || ''}`;
+  const mesma = view.dataset.rota === chave;
+  const y = window.scrollY;
+  view.dataset.rota = chave;
+  const ctx = contexto();
+  try {
+    ROTAS[base](view, ctx, sub);
+  } catch (e) {
+    console.error(e);
+    view.innerHTML = `<div class="page"><div class="vazio"><div class="vazio-emoji">😵</div><h3>Algo deu errado nesta tela</h3><p>${String(e.message || e)}</p></div></div>`;
+  }
+  hidratarFotos(view);
+  if (manterRolagem && mesma) window.scrollTo(0, y);
+  else window.scrollTo(0, 0);
+
+  const abaAtiva = ABAS.some(([r]) => r === base) ? base : ['hobbies', 'sonhos', 'filmes', 'lugares', 'receitas', 'presentes', 'ajustes'].includes(base) ? 'inicio' : base === 'datas' ? 'calendario' : 'inicio';
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('ativa', t.dataset.tab === abaAtiva));
+  atualizarBadges(ctx);
+}
+
+function agendarRender() {
+  clearTimeout(agendado);
+  agendado = setTimeout(() => render({ manterRolagem: true }), 60);
+}
+
+document.addEventListener('focusout', () => {
+  if (!pendente) return;
+  setTimeout(() => {
+    const f = document.activeElement;
+    if (f && document.getElementById('view')?.contains(f) && f.matches('input, textarea')) return;
+    pendente = false;
+    render({ manterRolagem: true });
+  }, 50);
+});
+
+document.addEventListener('pp-vistos', () => db.eu && atualizarBadges(contexto()));
+
+// Navegação por atributos: data-ir="rota" e data-acao="voltar"
+document.addEventListener('click', (e) => {
+  const ir = e.target.closest('[data-ir]');
+  if (ir && !ir.closest('.sheet')) {
+    e.preventDefault();
+    navegou = true;
+    location.hash = `#/${ir.dataset.ir}`;
+    return;
+  }
+  if (e.target.closest('[data-acao="voltar"]')) {
+    e.preventDefault();
+    if (navegou && history.length > 1) history.back();
+    else location.hash = '#/inicio';
+  }
+  const tab = e.target.closest('.tab');
+  if (tab) {
+    navegou = true;
+    vibrar(8);
+    if (location.hash === tab.getAttribute('href')) {
+      e.preventDefault();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+});
+
+window.addEventListener('hashchange', () => {
+  fecharSheets();
+  render();
+});
+
+// Ao voltar para o app (iPhone deixa o PWA em segundo plano), atualiza os dados.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !db.eu) return;
+  db.recarregar().then(() => {
+    render({ manterRolagem: true });
+    agendarAlertaAgora(avisarHoraReal);
+  });
+});
+
+function avisarHoraReal() {
+  const nm = nomeModulo('agora').titulo;
+  mostrarBanner({
+    id: 'real',
+    created_by: null,
+    data: { texto: `⚡ É agora! Hora do ${nm}. Você tem 2 minutinhos pra postar.`, emoji: '📸', rota: 'agora', ref_kind: 'foto_dia' },
+  });
+  if (db.eu) atualizarBadges(contexto());
+  if (rotaAtual().base === 'agora' || rotaAtual().base === 'inicio') render({ manterRolagem: true });
+}
+
+let entrou = false;
+function entrar() {
+  aplicarTema(db.eu?.tema || localStorage.getItem('pp-tema') || 'auto');
+  app.onclick = null;
+  app.onsubmit = null;
+  montarCasca();
+  render();
+  if (!entrou) {
+    entrou = true;
+    // Avisos na hora: tudo o que o outro fizer aparece num balãozinho
+    db.aoNovoEvento((novos) => {
+      for (const ev of novos.slice(-3)) mostrarBanner(ev);
+    });
+  }
+  agendarAlertaAgora(avisarHoraReal);
+  // O que rolou enquanto você estava fora
+  setTimeout(() => {
+    if (location.hash.includes('#/inicio') || !location.hash) resumoAoAbrir();
+    else marcarVisto();
+  }, 700);
+  // Veio de uma notificação do celular? Abre direto onde precisa.
+  navigator.serviceWorker?.addEventListener?.('message', (e) => {
+    if (e.data?.tipo === 'abrir' && e.data.rota) location.hash = `#/${e.data.rota}`;
+  });
+}
+
+async function iniciar() {
+  try {
+    await db.iniciar();
+  } catch (e) {
+    console.error(e);
+    if (db.nuvem && /perfil/.test(e.message)) {
+      app.innerHTML = `<div class="page"><div class="vazio"><div class="vazio-emoji">🔧</div><h3>Falta um passo no banco</h3><p>${e.message}</p><button class="btn btn-suave" onclick="localStorage.clear();location.reload()">Sair e tentar de novo</button></div></div>`;
+      return;
+    }
+    toast('Sem conexão. Tentando de novo…', 'erro');
+    setTimeout(iniciar, 4000);
+    return;
+  }
+  db.aoMudar(agendarRender);
+  if (db.eu) entrar();
+  else login(app, entrar);
+}
+
+iniciar();
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    reg.addEventListener('updatefound', () => {
+      const novo = reg.installing;
+      novo?.addEventListener('statechange', () => {
+        if (novo.state === 'installed' && navigator.serviceWorker.controller) toast('Versão nova do P&P instalada. Ela abre na próxima vez ✨');
+      });
+    });
+  });
+}

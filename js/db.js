@@ -1,0 +1,548 @@
+// Camada de dados do P&P.
+// Com o Supabase configurado (config.js), tudo fica na nuvem e sincroniza entre os dois iPhones.
+// Sem configuração, roda em "modo demonstração": os dados ficam só neste aparelho.
+//
+// Tudo o que alguém faz vira também um "evento" (kind 'evento'). É isso que alimenta
+// o calendário, o "o que rolou por aqui" e as notificações.
+
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js';
+import { comprimirImagem, blobParaDataURL } from './util.js';
+
+const nuvem = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+// Tipos que o outro só vê em certas condições (as mesmas regras do setup.sql)
+const RESTRITOS = new Set(['carta', 'resposta', 'reserva', 'foto_dia']);
+const SEM_EVENTO = new Set(['evento', 'reserva']);
+const NOMES = { gabriel: 'Gabriel', amanda: 'Amanda' };
+
+// Datas do casal, já cadastradas
+export const PADROES = {
+  inicio: '2026-09-26',
+  aniversario: { amanda: '2007-01-16', gabriel: '2008-03-28' },
+};
+
+let sb = null;
+let eu = null;
+let perfis = [];
+let casal = { inicio: null, dados: {} };
+let itens = new Map();
+let canal = null;
+let ultimaCarga = 0;
+let carregouUmaVez = false;
+let geradorEventos = null;
+const eventosConhecidos = new Set();
+const ouvintes = new Set();
+const ouvintesEvento = new Set();
+const cacheUrls = new Map();
+
+const novoId = () =>
+  crypto.randomUUID?.() ??
+  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => ((c === 'x' ? Math.random() * 16 : Math.random() * 4 + 8) | 0).toString(16));
+
+const slugPorEmail = (email) => (/amanda/i.test(email) ? 'amanda' : /gabriel/i.test(email) ? 'gabriel' : null);
+
+function avisar() {
+  // Eventos novos do outro (para o aviso dentro do app)
+  const novos = [];
+  for (const it of itens.values()) {
+    if (it.kind !== 'evento' || eventosConhecidos.has(it.id)) continue;
+    eventosConhecidos.add(it.id);
+    if (carregouUmaVez && eu && quemFez(it) !== eu.slug) novos.push(it);
+  }
+  carregouUmaVez = true;
+  for (const f of ouvintes) {
+    try {
+      f();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+  if (novos.length) for (const f of ouvintesEvento) f(novos);
+}
+
+function quemFez(item) {
+  if (!item) return null;
+  if (!nuvem) return item.created_by;
+  return perfis.find((p) => p.id === item.created_by)?.slug || null;
+}
+
+function traduzirErro(e) {
+  const msg = e?.message || String(e);
+  if (/Invalid login credentials/i.test(msg)) return 'E-mail ou senha incorretos.';
+  if (/Email not confirmed/i.test(msg)) return 'Falta confirmar o e-mail: abre o link que chegou na sua caixa de entrada.';
+  if (/already registered|already been registered/i.test(msg)) return 'Esse e-mail já tem conta. É só entrar.';
+  if (/Password should be at least/i.test(msg)) return 'A senha precisa ter pelo menos 6 caracteres.';
+  if (/Database error saving new user|só da Amanda e do Gabriel/i.test(msg))
+    return 'Esse e-mail não pode entrar. O P&P é só nosso (Amanda e Gabriel) 💛';
+  if (/rate limit/i.test(msg)) return 'Muitas tentativas. Espera um minutinho e tenta de novo.';
+  if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Sem internet agora. Tenta de novo daqui a pouco.';
+  return msg;
+}
+
+// ---------------------------------------------------------------- modo demonstração (local)
+const CHAVE_LOCAL = 'pp-demo-db';
+
+function usuarioDemo() {
+  return sessionStorage.getItem('pp-demo-user') || localStorage.getItem('pp-demo-user');
+}
+
+function baseLocal() {
+  let b = null;
+  try {
+    b = JSON.parse(localStorage.getItem(CHAVE_LOCAL));
+  } catch {
+    b = null;
+  }
+  if (!b) {
+    b = {
+      perfis: [
+        { id: 'gabriel', slug: 'gabriel', nome: 'Gabriel', tema: 'auto', aniversario: PADROES.aniversario.gabriel, foto: null },
+        { id: 'amanda', slug: 'amanda', nome: 'Amanda', tema: 'auto', aniversario: PADROES.aniversario.amanda, foto: null },
+      ],
+      casal: { inicio: PADROES.inicio, dados: {} },
+      itens: [],
+    };
+    salvarLocal(b);
+  }
+  // Completa dados de versões antigas da demonstração
+  let mudou = false;
+  if (!b.casal.inicio) (b.casal.inicio = PADROES.inicio), (mudou = true);
+  for (const p of b.perfis) if (!p.aniversario) (p.aniversario = PADROES.aniversario[p.slug]), (mudou = true);
+  if (mudou) salvarLocal(b);
+  return b;
+}
+
+function salvarLocal(b) {
+  try {
+    localStorage.setItem(CHAVE_LOCAL, JSON.stringify(b));
+  } catch {
+    throw new Error('O espaço deste aparelho para a demonstração acabou. Apaga algumas fotos.');
+  }
+}
+
+function chavePergunta(r) {
+  return r.data.q != null ? `q${r.data.q}` : `d${r.data.dia}`;
+}
+
+function visivelLocal(it, todos) {
+  if (it.created_by === eu.id || !RESTRITOS.has(it.kind)) return true;
+  if (it.kind === 'carta') return it.data.para === eu.slug && (!it.data.abrir_em || new Date(it.data.abrir_em) <= new Date());
+  if (it.kind === 'resposta')
+    return todos.some((r) => r.kind === 'resposta' && r.created_by === eu.id && chavePergunta(r) === chavePergunta(it));
+  if (it.kind === 'foto_dia') return todos.some((r) => r.kind === 'foto_dia' && r.created_by === eu.id && r.data.dia === it.data.dia);
+  return false;
+}
+
+function carregarLocal() {
+  const b = baseLocal();
+  perfis = b.perfis;
+  casal = b.casal;
+  eu = perfis.find((p) => p.slug === usuarioDemo()) || null;
+  itens = new Map();
+  if (eu) for (const it of b.itens) if (visivelLocal(it, b.itens)) itens.set(it.id, it);
+  ultimaCarga = Date.now();
+}
+
+function mudarLocal(fn) {
+  const b = baseLocal();
+  const r = fn(b);
+  salvarLocal(b);
+  carregarLocal();
+  avisar();
+  return r;
+}
+
+// Outra aba do navegador mudou os dados (útil para testar os dois lados ao mesmo tempo)
+window.addEventListener('storage', (e) => {
+  if (nuvem || e.key !== CHAVE_LOCAL || !eu) return;
+  carregarLocal();
+  avisar();
+});
+
+// ---------------------------------------------------------------- nuvem (Supabase)
+async function carregarNuvem() {
+  const { data: sessao } = await sb.auth.getSession();
+  const uid = sessao?.session?.user?.id;
+  if (!uid) {
+    eu = null;
+    return;
+  }
+  const [rPerfis, rCasal] = await Promise.all([sb.from('perfis').select('*'), sb.from('casal').select('*').eq('id', 1).maybeSingle()]);
+  if (rPerfis.error) throw rPerfis.error;
+  perfis = rPerfis.data || [];
+  eu = perfis.find((p) => p.id === uid) || null;
+  if (!eu) throw new Error('A conta entrou, mas ainda não tem perfil. Falta rodar o setup.sql no Supabase antes de criar as contas.');
+  casal = rCasal.data || { inicio: null, dados: {} };
+  const todos = [];
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await sb.from('items').select('*').order('created_at', { ascending: false }).range(de, de + 999);
+    if (error) throw error;
+    todos.push(...data);
+    if (data.length < 1000) break;
+  }
+  itens = new Map(todos.map((i) => [i.id, i]));
+  ultimaCarga = Date.now();
+  assinarTempoReal();
+}
+
+function assinarTempoReal() {
+  if (canal) return;
+  canal = sb
+    .channel('pp-mudancas')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, (p) => {
+      if (p.eventType === 'DELETE') itens.delete(p.old.id);
+      else itens.set(p.new.id, p.new);
+      avisar();
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'casal' }, (p) => {
+      if (p.new) casal = p.new;
+      avisar();
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'perfis' }, (p) => {
+      if (!p.new) return;
+      const i = perfis.findIndex((x) => x.id === p.new.id);
+      if (i >= 0) perfis[i] = p.new;
+      else perfis.push(p.new);
+      if (eu && p.new.id === eu.id) eu = p.new;
+      avisar();
+    })
+    .subscribe();
+}
+
+// Grava um evento (sem bloquear quem chamou)
+async function registrarEvento(acao, kind, antes, depois) {
+  if (!geradorEventos || SEM_EVENTO.has(kind)) return;
+  let ev = null;
+  try {
+    ev = geradorEventos(acao, kind, antes, depois);
+  } catch (e) {
+    console.warn(e);
+  }
+  if (!ev) return;
+  const outro = eu.slug === 'gabriel' ? 'amanda' : 'gabriel';
+  const data = { para: outro, ref: depois?.id || null, ref_kind: kind, ...ev };
+  try {
+    await inserir('evento', data);
+  } catch (e) {
+    console.warn('evento não registrado', e);
+  }
+}
+
+async function inserir(kind, data) {
+  if (!nuvem) {
+    return mudarLocal((b) => {
+      const agora = new Date().toISOString();
+      const it = { id: novoId(), kind, data, created_by: eu.id, created_at: agora, updated_at: agora };
+      b.itens.push(it);
+      return it;
+    });
+  }
+  const { data: linha, error } = await sb.from('items').insert({ kind, data }).select().single();
+  if (error) throw new Error(traduzirErro(error));
+  itens.set(linha.id, linha);
+  avisar();
+  return linha;
+}
+
+// ---------------------------------------------------------------- API pública
+export const db = {
+  nuvem,
+
+  get eu() {
+    return eu;
+  },
+  get perfis() {
+    return perfis;
+  },
+  get casal() {
+    return casal;
+  },
+
+  nome(slug) {
+    return perfis.find((p) => p.slug === slug)?.nome || NOMES[slug] || '';
+  },
+
+  perfil(slug) {
+    return perfis.find((p) => p.slug === slug) || null;
+  },
+
+  slugDe: quemFez,
+
+  /** Define a função que transforma ações em eventos (fica em eventos.js). */
+  definirGeradorEventos(fn) {
+    geradorEventos = fn;
+  },
+
+  /** Chamado quando chegam eventos novos feitos pelo outro. */
+  aoNovoEvento(fn) {
+    ouvintesEvento.add(fn);
+    return () => ouvintesEvento.delete(fn);
+  },
+
+  async iniciar() {
+    if (nuvem) {
+      const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+      sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true, storageKey: 'pp-sessao' },
+      });
+      await carregarNuvem();
+    } else {
+      carregarLocal();
+    }
+    for (const it of itens.values()) if (it.kind === 'evento') eventosConhecidos.add(it.id);
+    carregouUmaVez = true;
+    return eu;
+  },
+
+  async entrar(email, senha) {
+    if (!nuvem) {
+      const slug = slugPorEmail(email);
+      if (!slug) throw new Error('Esse e-mail não pode entrar. O P&P é só nosso (Amanda e Gabriel) 💛');
+      if (!senha) throw new Error('Coloca uma senha (na demonstração, qualquer uma serve).');
+      return this.entrarDemo(slug);
+    }
+    const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password: senha });
+    if (error) throw new Error(traduzirErro(error));
+    await carregarNuvem();
+    for (const it of itens.values()) if (it.kind === 'evento') eventosConhecidos.add(it.id);
+    return eu;
+  },
+
+  async criarConta(email, senha) {
+    if (!nuvem) {
+      await this.entrar(email, senha);
+      return { confirmar: false };
+    }
+    const { data, error } = await sb.auth.signUp({ email: email.trim(), password: senha });
+    if (error) throw new Error(traduzirErro(error));
+    if (!data.session) return { confirmar: true };
+    await carregarNuvem();
+    return { confirmar: false };
+  },
+
+  async entrarDemo(slug) {
+    sessionStorage.setItem('pp-demo-user', slug);
+    localStorage.setItem('pp-demo-user', slug);
+    carregarLocal();
+    for (const it of itens.values()) if (it.kind === 'evento') eventosConhecidos.add(it.id);
+    return eu;
+  },
+
+  async sair() {
+    if (nuvem) {
+      if (canal) await sb.removeChannel(canal);
+      canal = null;
+      await sb.auth.signOut();
+    } else {
+      sessionStorage.removeItem('pp-demo-user');
+      localStorage.removeItem('pp-demo-user');
+    }
+    eu = null;
+    itens = new Map();
+  },
+
+  /** Recarrega tudo (ao voltar para o app depois de um tempo). */
+  async recarregar(forcar = false) {
+    if (!eu) return;
+    if (!forcar && Date.now() - ultimaCarga < 60_000) return;
+    try {
+      if (nuvem) await carregarNuvem();
+      else carregarLocal();
+      avisar();
+    } catch (e) {
+      console.warn('Falha ao recarregar', e);
+    }
+  },
+
+  aoMudar(fn) {
+    ouvintes.add(fn);
+    return () => ouvintes.delete(fn);
+  },
+
+  /** Itens de um tipo, mais recentes primeiro. */
+  lista(kind) {
+    const r = [];
+    for (const it of itens.values()) if (it.kind === kind) r.push(it);
+    return r.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  },
+
+  item(id) {
+    return itens.get(id) || null;
+  },
+
+  async adicionar(kind, data) {
+    const it = await inserir(kind, data);
+    registrarEvento('criar', kind, null, it);
+    return it;
+  },
+
+  async atualizar(id, patch, { semEvento = false } = {}) {
+    const atual = itens.get(id);
+    if (!atual) throw new Error('Isso não existe mais.');
+    const antes = structuredClone(atual);
+    const data = { ...atual.data, ...patch };
+    let linha;
+    if (!nuvem) {
+      linha = mudarLocal((b) => {
+        const it = b.itens.find((x) => x.id === id);
+        it.data = data;
+        it.updated_at = new Date().toISOString();
+        return it;
+      });
+    } else {
+      const r = await sb.from('items').update({ data }).eq('id', id).select().single();
+      if (r.error) throw new Error(traduzirErro(r.error));
+      linha = r.data;
+      itens.set(linha.id, linha);
+      avisar();
+    }
+    if (!semEvento) registrarEvento('editar', atual.kind, antes, linha);
+    return linha;
+  },
+
+  async remover(id) {
+    const atual = itens.get(id);
+    const fotos = [...(atual?.data?.fotos || []), atual?.data?.traseira, atual?.data?.frontal].filter(Boolean);
+    if (!nuvem) {
+      mudarLocal((b) => {
+        b.itens = b.itens.filter((x) => x.id !== id);
+      });
+      return;
+    }
+    const { error } = await sb.from('items').delete().eq('id', id);
+    if (error) throw new Error(traduzirErro(error));
+    itens.delete(id);
+    avisar();
+    if (fotos.length) sb.storage.from('fotos').remove(fotos).catch(() => {});
+  },
+
+  async salvarCasal(patch) {
+    const novo = { ...casal, ...patch };
+    if (!nuvem) return mudarLocal((b) => Object.assign(b.casal, patch));
+    const { data, error } = await sb.from('casal').update({ inicio: novo.inicio || null, dados: novo.dados || {} }).eq('id', 1).select().single();
+    if (error) throw new Error(traduzirErro(error));
+    casal = data;
+    avisar();
+  },
+
+  async salvarDadosCasal(patch) {
+    return this.salvarCasal({ dados: { ...(casal.dados || {}), ...patch } });
+  },
+
+  async salvarPerfil(patch) {
+    if (!nuvem) {
+      mudarLocal((b) => Object.assign(b.perfis.find((p) => p.id === eu.id), patch));
+    } else {
+      const { data, error } = await sb.from('perfis').update(patch).eq('id', eu.id).select().single();
+      if (error) throw new Error(traduzirErro(error));
+      eu = data;
+      perfis = perfis.map((p) => (p.id === data.id ? data : p));
+      avisar();
+    }
+    if (patch.foto) registrarEvento('editar', 'perfil_foto', null, null);
+  },
+
+  /** Quem já respondeu uma pergunta (sem revelar a resposta). */
+  async quemRespondeu(q) {
+    if (!nuvem) {
+      const b = baseLocal();
+      return b.itens.filter((i) => i.kind === 'resposta' && String(i.data.q) === String(q)).map((i) => i.created_by);
+    }
+    const { data, error } = await sb.rpc('quem_respondeu', { p_q: String(q) });
+    if (error) return [];
+    return (data || []).map((r) => (typeof r === 'string' ? r : r.quem_respondeu));
+  },
+
+  /** Quem já postou a foto do dia (sem mostrar a foto). */
+  async quemPostou(dia) {
+    if (!nuvem) {
+      const b = baseLocal();
+      return b.itens.filter((i) => i.kind === 'foto_dia' && i.data.dia === dia).map((i) => i.created_by);
+    }
+    const { data, error } = await sb.rpc('quem_postou', { p_dia: dia });
+    if (error) return [];
+    return (data || []).map((r) => (typeof r === 'string' ? r : r.quem_postou));
+  },
+
+  /** Cartinhas para mim ainda trancadas (só a data, nunca o conteúdo). */
+  async cartasFechadas() {
+    if (!nuvem) {
+      const b = baseLocal();
+      return b.itens
+        .filter((i) => i.kind === 'carta' && i.data.para === eu.slug && i.data.abrir_em && new Date(i.data.abrir_em) > new Date())
+        .map((i) => ({ id: i.id, abrir_em: i.data.abrir_em, autor: i.created_by }));
+    }
+    const { data, error } = await sb.rpc('cartas_fechadas');
+    if (error) return [];
+    return data || [];
+  },
+
+  /** Envia uma foto (já reduzida) e devolve a referência para guardar no item. */
+  async enviarFoto(arquivo, { max = 1600, qualidade = 0.82 } = {}) {
+    if (!nuvem) {
+      const blob = await comprimirImagem(arquivo, Math.min(max, 900), 0.72);
+      return blobParaDataURL(blob);
+    }
+    const blob = await comprimirImagem(arquivo, max, qualidade);
+    const caminho = `${eu.slug}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+    const { error } = await sb.storage.from('fotos').upload(caminho, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+    if (error) throw new Error(traduzirErro(error));
+    return caminho;
+  },
+
+  async removerFotos(refs) {
+    if (!nuvem || !refs?.length) return;
+    await sb.storage.from('fotos').remove(refs).catch(() => {});
+  },
+
+  /** Endereços para exibir fotos. */
+  async urlsFotos(refs) {
+    const r = new Map();
+    const faltam = [];
+    for (const ref of refs) {
+      if (!ref) continue;
+      if (ref.startsWith('data:') || ref.startsWith('http') || ref.startsWith('blob:')) r.set(ref, ref);
+      else {
+        const c = cacheUrls.get(ref);
+        if (c && c.expira > Date.now()) r.set(ref, c.url);
+        else faltam.push(ref);
+      }
+    }
+    if (faltam.length && sb) {
+      const { data } = await sb.storage.from('fotos').createSignedUrls(faltam, 60 * 60 * 24 * 7);
+      for (const s of data || []) {
+        if (!s.signedUrl) continue;
+        cacheUrls.set(s.path, { url: s.signedUrl, expira: Date.now() + 60 * 60 * 24 * 6 * 1000 });
+        r.set(s.path, s.signedUrl);
+      }
+    }
+    return r;
+  },
+
+  /** Guarda a inscrição de notificações push deste aparelho. */
+  async salvarInscricaoPush(inscricao) {
+    if (!nuvem) throw new Error('As notificações no celular funcionam depois que o Supabase estiver ligado.');
+    const j = inscricao.toJSON();
+    const { error } = await sb.from('push_inscricoes').upsert(
+      { perfil_id: eu.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth },
+      { onConflict: 'endpoint' }
+    );
+    if (error) throw new Error(traduzirErro(error));
+  },
+
+  exportar() {
+    return { exportado_em: new Date().toISOString(), perfis, casal, itens: [...itens.values()] };
+  },
+
+  /** Só no modo demonstração: troca de pessoa para testar os dois lados. */
+  async trocarDemo() {
+    const outro = eu.slug === 'gabriel' ? 'amanda' : 'gabriel';
+    await this.entrarDemo(outro);
+    avisar();
+  },
+
+  apagarDemo() {
+    localStorage.removeItem(CHAVE_LOCAL);
+    carregarLocal();
+    avisar();
+  },
+};
