@@ -1,5 +1,5 @@
 // Xuxu: o assistente carinhoso do P&P.
-// Uma bolinha no canto (como a do WhatsApp) abre a conversa. Ele conhece tudo o que a gente
+// Uma bolinha no canto abre uma conversa nova; a gaveta ao lado guarda o histórico (estilo ChatGPT). Ele conhece tudo o que a gente
 // registra no app: o contexto é montado aqui e vai junto em cada pergunta.
 // A inteligência vem do Groq, chamada pela função "xuxu" do Supabase (a chave nunca fica no site).
 
@@ -121,16 +121,57 @@ export function mdXuxu(texto) {
   return html + (lista ? '</ul>' : '');
 }
 
-// ---------------------------------------------------------------- a conversa (estilo WhatsApp)
-const chaveConversa = () => `pp-xuxu-${db.eu?.slug || 'x'}`;
-const lerConversa = () => {
+// ---------------------------------------------------------------- as conversas (estilo ChatGPT)
+// Cada conversa: { id, titulo, fixada, criada, atualizada, msgs: [{ role, content, t }] }.
+// Ficam só neste celular (localStorage), separadas por pessoa.
+const chaveConversas = () => `pp-xuxu-conversas-${db.eu?.slug || 'x'}`;
+
+function lerConversas() {
+  let lista = [];
   try {
-    return JSON.parse(localStorage.getItem(chaveConversa()) || '[]');
-  } catch {
-    return [];
-  }
+    lista = JSON.parse(localStorage.getItem(chaveConversas()) || '[]');
+  } catch {}
+  // A conversa única da versão anterior vira a primeira do histórico
+  const antiga = `pp-xuxu-${db.eu?.slug || 'x'}`;
+  try {
+    const msgs = JSON.parse(localStorage.getItem(antiga) || '[]');
+    if (msgs.length) {
+      const primeira = msgs.find((m) => m.role === 'user');
+      lista.push({ id: novoIdConversa(), titulo: tituloBase(primeira?.content || 'Conversa'), fixada: false, criada: msgs[0].t || Date.now(), atualizada: msgs.at(-1).t || Date.now(), msgs });
+      localStorage.setItem(chaveConversas(), JSON.stringify(lista));
+    }
+    localStorage.removeItem(antiga);
+  } catch {}
+  return lista;
+}
+const salvarConversas = (l) => {
+  const ordenadas = [...l].sort((a, b) => b.atualizada - a.atualizada).slice(0, 80);
+  localStorage.setItem(chaveConversas(), JSON.stringify(ordenadas.map((c) => ({ ...c, msgs: c.msgs.slice(-80) }))));
 };
-const salvarConversa = (m) => localStorage.setItem(chaveConversa(), JSON.stringify(m.slice(-60)));
+const novoIdConversa = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+function tituloBase(texto) {
+  const t = String(texto).split('\n').find((l) => l.trim())?.trim().replace(/\s+/g, ' ') || 'Nova conversa';
+  return t.length > 42 ? `${t.slice(0, 40).trim()}…` : t;
+}
+const dataCurta = (t) => {
+  const d = new Date(t);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}`;
+};
+/** Título da conversa nova: a primeira pergunta; se já existir uma igual, leva a data junto. */
+function tituloUnico(texto, lista, agora) {
+  const base = tituloBase(texto);
+  return lista.some((c) => c.titulo === base || c.titulo.startsWith(`${base} · `)) ? `${base} · ${dataCurta(agora)}` : base;
+}
+function quando(t) {
+  const d = new Date(t);
+  const hoje = new Date();
+  const dias = Math.round((new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  if (dias === 0) return 'Hoje';
+  if (dias === 1) return 'Ontem';
+  if (dias < 7) return 'Últimos 7 dias';
+  if (dias < 30) return 'Últimos 30 dias';
+  return 'Mais antigas';
+}
 
 const ATALHOS = [
   ['💡', 'Planejar um date', 'Planeja um date pra gente? Algo especial, mas sem gastar muito.'],
@@ -139,19 +180,34 @@ const ATALHOS = [
   ['💬', 'Assunto pra conversar', 'Me dá um assunto gostoso pra gente conversar hoje.'],
 ];
 
-const AVATAR = `<span class="xuxu-avatar" aria-hidden="true"><svg viewBox="0 0 40 40"><defs><linearGradient id="xg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f1a27c"/><stop offset=".55" stop-color="#df6f80"/><stop offset="1" stop-color="#a8345a"/></linearGradient></defs><circle cx="20" cy="20" r="20" fill="url(#xg)"/><path d="M20 30.5s-9-5.6-9-12.1A5 5 0 0 1 20 15.6a5 5 0 0 1 9 2.8c0 6.5-9 12.1-9 12.1z" fill="#fff"/><circle cx="16.8" cy="20" r="1.25" fill="#a8345a"/><circle cx="23.2" cy="20" r="1.25" fill="#a8345a"/><path d="M17.6 23.2q2.4 2 4.8 0" stroke="#a8345a" stroke-width="1.3" fill="none" stroke-linecap="round"/></svg></span>`;
+const AVATAR = '<img class="xuxu-avatar" src="icons/xuxu.png" alt="" draggable="false">';
+const IC = {
+  gaveta: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>',
+  novo: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="M17.5 3.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>',
+  mais: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/></svg>',
+  enviar: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>',
+};
+
+// "Pergunta · 17/12 19h05" → [pergunta, data] (a data vai numa linha pequena embaixo)
+const partes = (titulo) => {
+  const m = String(titulo).match(/^(.*) · (\d\d\/\d\d \d\dh\d\d)$/);
+  return m ? [m[1], m[2]] : [titulo, ''];
+};
 
 const hora = (t) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
-function balao(m) {
-  const meu = m.role === 'user';
-  return `<div class="xz-linha ${meu ? 'meu' : ''}"><div class="xz-balao">${meu ? `<p>${esc(m.content).replace(/\n/g, '<br>')}</p>` : mdXuxu(m.content)}<span class="xz-hora">${hora(m.t || Date.now())}${meu ? ' ✓✓' : ''}</span></div></div>`;
+function mensagemHTML(m) {
+  if (m.role === 'user') return `<div class="xz-linha meu"><div class="xz-balao"><p>${esc(m.content).replace(/\n/g, '<br>')}</p></div></div>`;
+  return `<div class="xz-linha xuxu">${AVATAR}<div class="xz-texto">${mdXuxu(m.content)}<span class="xz-hora">${hora(m.t || Date.now())}</span></div></div>`;
 }
 
 let aberto = null;
 
+/** Abre o Xuxu sempre numa conversa nova (como o "Novo chat" do ChatGPT). */
 export function abrirChatXuxu(pedido = '') {
   if (aberto) {
+    aberto.novaConversa();
     if (pedido) aberto.enviar(pedido);
     return;
   }
@@ -161,54 +217,165 @@ export function abrirChatXuxu(pedido = '') {
   tela.setAttribute('role', 'dialog');
   tela.setAttribute('aria-label', 'Conversa com o Xuxu');
   tela.innerHTML = `
-    <header class="xz-topo">
-      <button type="button" class="btn-icone xz-voltar" data-xz="fechar" aria-label="Fechar">${icone('voltar', 22)}</button>
-      ${AVATAR}
-      <div class="xz-quem"><strong>Xuxu</strong><small data-xz-status>online · conhece tudo de vocês</small></div>
-      <button type="button" class="btn-icone" data-xz="limpar" aria-label="Apagar conversa">${icone('lixo', 20)}</button>
-    </header>
-    <div class="xz-mensagens" data-xz-lista></div>
-    <div class="xz-atalhos" data-xz-atalhos>${ATALHOS.map(([e, l, p]) => `<button type="button" class="chip-filtro" data-xz-atalho="${esc(p)}">${e} ${l}</button>`).join('')}</div>
-    <form class="xz-barra" data-xz-form>
-      <textarea name="msg" rows="1" placeholder="Mensagem pro Xuxu" maxlength="1500" enterkeyhint="send"></textarea>
-      <button type="submit" class="xz-enviar" aria-label="Enviar"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z" fill="currentColor"/></svg></button>
-    </form>`;
+    <aside class="xz-gaveta" aria-label="Conversas">
+      <div class="xz-gaveta-topo">
+        <div class="xz-marca">${AVATAR}<strong>Xuxu</strong></div>
+        <button type="button" class="btn-icone" data-xz="gaveta" aria-label="Fechar conversas">${IC.gaveta}</button>
+      </div>
+      <button type="button" class="xz-novo" data-xz="novo">${IC.novo}<span>Nova conversa</span></button>
+      <label class="xz-busca">${icone('busca', 17)}<input type="search" placeholder="Buscar conversas" data-xz-busca autocomplete="off"></label>
+      <nav class="xz-historico" data-xz-historico></nav>
+      <p class="xz-gaveta-rodape">🔒 As conversas ficam só neste celular</p>
+    </aside>
+    <div class="xz-veu" data-xz="gaveta"></div>
+    <section class="xz-principal">
+      <header class="xz-topo">
+        <button type="button" class="btn-icone" data-xz="gaveta" aria-label="Ver conversas">${IC.gaveta}</button>
+        <div class="xz-quem">${AVATAR}<span><strong>Xuxu</strong><small data-xz-status>online</small></span></div>
+        <button type="button" class="btn-icone" data-xz="novo" aria-label="Nova conversa">${IC.novo}</button>
+        <button type="button" class="btn-icone" data-xz="fechar" aria-label="Fechar">${icone('fechar', 20)}</button>
+      </header>
+      <div class="xz-mensagens" data-xz-lista></div>
+      <form class="xz-barra" data-xz-form>
+        <div class="xz-campo">
+          <textarea name="msg" rows="1" placeholder="Pergunte ao Xuxu" maxlength="1500" enterkeyhint="send"></textarea>
+          <button type="submit" class="xz-enviar" aria-label="Enviar" disabled>${IC.enviar}</button>
+        </div>
+      </form>
+    </section>`;
   document.body.append(tela);
   document.documentElement.classList.add('sem-rolagem');
   requestAnimationFrame(() => tela.classList.add('aberto'));
 
   const lista = tela.querySelector('[data-xz-lista]');
+  const historico = tela.querySelector('[data-xz-historico]');
   const status = tela.querySelector('[data-xz-status]');
   const campo = tela.querySelector('textarea');
-  let conversa = lerConversa();
+  const botaoEnviar = tela.querySelector('.xz-enviar');
+  let conversas = lerConversas();
+  let atual = null; // null = conversa nova, ainda não salva
   let pensando = false;
+  let busca = '';
+  let menuDe = null; // id da conversa com o menu ⋯ aberto
+  let confirmarExcluir = false;
+  let renomeando = null;
 
-  const desenhar = () => {
-    const boasVindas = { role: 'assistant', content: `Oi, ${nome}! 💛 Eu sou o **Xuxu**. Posso planejar um date, escolher onde vocês vão comer hoje ou só conversar um pouquinho. Do que você precisa?`, t: Date.now() };
-    lista.innerHTML = `<p class="xz-aviso">🔒 Essa conversa fica só neste celular.</p>${[boasVindas, ...conversa].map(balao).join('')}${pensando ? '<div class="xz-linha"><div class="xz-balao xz-digitando"><i></i><i></i><i></i></div></div>' : ''}`;
+  const desenharMensagens = () => {
+    const msgs = atual?.msgs || [];
+    if (!msgs.length && !pensando) {
+      lista.innerHTML = `<div class="xz-boasvindas">
+        ${AVATAR}
+        <h2>Oi, ${esc(nome)}! 💚</h2>
+        <p>Como posso ajudar vocês hoje?</p>
+        <div class="xz-sugestoes">${ATALHOS.map(([e, l, p]) => `<button type="button" data-xz-atalho="${esc(p)}"><span>${e}</span>${l}</button>`).join('')}</div>
+      </div>`;
+      return;
+    }
+    lista.innerHTML = `${msgs.map(mensagemHTML).join('')}${pensando ? `<div class="xz-linha xuxu">${AVATAR}<div class="xz-texto"><span class="xz-digitando"><i></i><i></i><i></i></span></div></div>` : ''}`;
     lista.scrollTop = lista.scrollHeight;
+  };
+
+  const linhaConversa = (c) => {
+    const ativa = atual?.id === c.id;
+    if (renomeando === c.id)
+      return `<div class="xz-conversa ativa"><input class="xz-renomear" data-xz-renomear="${c.id}" value="${esc(c.titulo)}" maxlength="60"></div>`;
+    return `<div class="xz-conversa ${ativa ? 'ativa' : ''}" data-xz-abrir="${c.id}">
+      <span class="xz-conversa-titulo">${c.fixada ? `<i class="xz-pin">${IC.pin}</i>` : ''}<span>${esc(partes(c.titulo)[0])}${partes(c.titulo)[1] ? `<small>${esc(partes(c.titulo)[1])}</small>` : ''}</span></span>
+      <button type="button" class="xz-mais" data-xz-menu="${c.id}" aria-label="Opções da conversa">${IC.mais}</button>
+      ${
+        menuDe === c.id
+          ? `<div class="xz-menu" role="menu">
+              <button type="button" data-xz-acao="fixar" data-id="${c.id}">${IC.pin}<span>${c.fixada ? 'Desafixar' : 'Fixar'}</span></button>
+              <button type="button" data-xz-acao="renomear" data-id="${c.id}">${icone('editar', 17)}<span>Renomear</span></button>
+              <button type="button" class="perigo" data-xz-acao="excluir" data-id="${c.id}">${icone('lixo', 17)}<span>${confirmarExcluir ? 'Toca de novo pra excluir' : 'Excluir'}</span></button>
+            </div>`
+          : ''
+      }
+    </div>`;
+  };
+
+  const desenharHistorico = () => {
+    const termo = busca.trim().toLowerCase();
+    const filtradas = conversas
+      .filter((c) => !termo || c.titulo.toLowerCase().includes(termo) || c.msgs.some((m) => m.content.toLowerCase().includes(termo)))
+      .sort((a, b) => b.atualizada - a.atualizada);
+    if (!filtradas.length) {
+      historico.innerHTML = `<p class="xz-vazio">${termo ? 'Nenhuma conversa com isso 😕' : 'As conversas com o Xuxu aparecem aqui.'}</p>`;
+      return;
+    }
+    const grupos = [];
+    const fixadas = filtradas.filter((c) => c.fixada);
+    if (fixadas.length) grupos.push(['Fixadas', fixadas]);
+    for (const c of filtradas.filter((c) => !c.fixada)) {
+      const g = quando(c.atualizada);
+      const achado = grupos.find(([n]) => n === g);
+      if (achado) achado[1].push(c);
+      else grupos.push([g, [c]]);
+    }
+    historico.innerHTML = grupos.map(([n, cs]) => `<h3>${n}</h3>${cs.map(linhaConversa).join('')}`).join('');
+    const r = historico.querySelector('[data-xz-renomear]');
+    if (r) {
+      r.focus();
+      r.select();
+    }
+  };
+
+  const abrirGaveta = (abrir = !tela.classList.contains('gaveta-aberta')) => {
+    menuDe = null;
+    renomeando = null;
+    if (abrir) desenharHistorico();
+    tela.classList.toggle('gaveta-aberta', abrir);
+    if (abrir) campo.blur();
+  };
+
+  const novaConversa = () => {
+    atual = null;
+    abrirGaveta(false);
+    desenharMensagens();
+  };
+
+  const abrirConversa = (id) => {
+    atual = conversas.find((c) => c.id === id) || null;
+    abrirGaveta(false);
+    desenharMensagens();
   };
 
   const enviar = async (texto) => {
     texto = String(texto || '').trim();
     if (!texto || pensando) return;
     vibrar(8);
-    conversa.push({ role: 'user', content: texto, t: Date.now() });
-    salvarConversa(conversa);
+    const agora = Date.now();
+    if (!atual) {
+      atual = { id: novoIdConversa(), titulo: tituloUnico(texto, conversas, agora), fixada: false, criada: agora, atualizada: agora, msgs: [] };
+      conversas.unshift(atual);
+    }
+    const conversa = atual;
+    conversa.msgs.push({ role: 'user', content: texto, t: agora });
+    conversa.atualizada = agora;
+    salvarConversas(conversas);
     pensando = true;
     status.textContent = 'digitando…';
-    desenhar();
+    desenharMensagens();
     try {
-      const resposta = await chamarXuxu('chat', { mensagens: conversa.slice(-12).map(({ role, content }) => ({ role, content })) });
-      conversa.push({ role: 'assistant', content: resposta, t: Date.now() });
-      salvarConversa(conversa);
+      const resposta = await chamarXuxu('chat', { mensagens: conversa.msgs.slice(-12).map(({ role, content }) => ({ role, content })) });
+      conversa.msgs.push({ role: 'assistant', content: resposta, t: Date.now() });
+      conversa.atualizada = Date.now();
+      salvarConversas(conversas);
     } catch (e) {
       toast(e.message, 'erro');
     } finally {
       pensando = false;
-      status.textContent = 'online · conhece tudo de vocês';
-      desenhar();
+      status.textContent = 'online';
+      if (atual === conversa) desenharMensagens();
     }
+  };
+
+  const salvarNome = (id, valor) => {
+    const c = conversas.find((x) => x.id === id);
+    if (c && valor.trim()) c.titulo = valor.trim().slice(0, 60);
+    renomeando = null;
+    salvarConversas(conversas);
+    desenharHistorico();
   };
 
   // O teclado do iPhone encolhe a tela: acompanha a área visível
@@ -232,22 +399,82 @@ export function abrirChatXuxu(pedido = '') {
     aberto = null;
   };
 
-  tela.addEventListener('click', async (e) => {
+  tela.addEventListener('click', (e) => {
     const b = e.target.closest('[data-xz]');
-    if (b?.dataset.xz === 'fechar') return fechar();
-    if (b?.dataset.xz === 'limpar') {
-      if (!conversa.length) return;
-      conversa = [];
-      salvarConversa(conversa);
-      desenhar();
-      return toast('Conversa apagada');
+    if (b) {
+      if (b.dataset.xz === 'fechar') return fechar();
+      if (b.dataset.xz === 'gaveta') return abrirGaveta();
+      if (b.dataset.xz === 'novo') return novaConversa();
     }
     const a = e.target.closest('[data-xz-atalho]');
-    if (a) enviar(a.dataset.xzAtalho);
+    if (a) return enviar(a.dataset.xzAtalho);
+
+    const acao = e.target.closest('[data-xz-acao]');
+    if (acao) {
+      const c = conversas.find((x) => x.id === acao.dataset.id);
+      if (!c) return;
+      if (acao.dataset.xzAcao === 'fixar') {
+        c.fixada = !c.fixada;
+        menuDe = null;
+        salvarConversas(conversas);
+        toast(c.fixada ? 'Conversa fixada 📌' : 'Conversa desafixada');
+      } else if (acao.dataset.xzAcao === 'renomear') {
+        menuDe = null;
+        renomeando = c.id;
+      } else if (acao.dataset.xzAcao === 'excluir') {
+        if (!confirmarExcluir) {
+          confirmarExcluir = true;
+          return desenharHistorico();
+        }
+        conversas = conversas.filter((x) => x.id !== c.id);
+        if (atual?.id === c.id) {
+          atual = null;
+          desenharMensagens();
+        }
+        menuDe = null;
+        salvarConversas(conversas);
+        toast('Conversa excluída');
+      }
+      return desenharHistorico();
+    }
+    const menu = e.target.closest('[data-xz-menu]');
+    if (menu) {
+      menuDe = menuDe === menu.dataset.xzMenu ? null : menu.dataset.xzMenu;
+      confirmarExcluir = false;
+      vibrar(6);
+      return desenharHistorico();
+    }
+    if (e.target.closest('[data-xz-renomear]')) return;
+    const abrir = e.target.closest('[data-xz-abrir]');
+    if (abrir) return abrirConversa(abrir.dataset.xzAbrir);
+    if (menuDe && tela.classList.contains('gaveta-aberta')) {
+      menuDe = null;
+      desenharHistorico();
+    }
   });
+
+  historico.addEventListener('keydown', (e) => {
+    const r = e.target.closest('[data-xz-renomear]');
+    if (!r) return;
+    if (e.key === 'Enter') salvarNome(r.dataset.xzRenomear, r.value);
+    if (e.key === 'Escape') {
+      renomeando = null;
+      desenharHistorico();
+    }
+  });
+  historico.addEventListener('focusout', (e) => {
+    const r = e.target.closest('[data-xz-renomear]');
+    if (r && renomeando) salvarNome(r.dataset.xzRenomear, r.value);
+  });
+  tela.querySelector('[data-xz-busca]').addEventListener('input', (e) => {
+    busca = e.target.value;
+    desenharHistorico();
+  });
+
   campo.addEventListener('input', () => {
     campo.style.height = 'auto';
-    campo.style.height = `${Math.min(campo.scrollHeight, 120)}px`;
+    campo.style.height = `${Math.min(campo.scrollHeight, 140)}px`;
+    botaoEnviar.disabled = !campo.value.trim();
   });
   campo.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) {
@@ -260,15 +487,16 @@ export function abrirChatXuxu(pedido = '') {
     const t = campo.value;
     campo.value = '';
     campo.style.height = 'auto';
+    botaoEnviar.disabled = true;
     enviar(t);
   });
 
-  aberto = { enviar, fechar };
-  desenhar();
+  aberto = { enviar, fechar, novaConversa };
+  desenharMensagens();
   if (pedido) enviar(pedido);
 }
 
-/** A bolinha flutuante no canto da tela. */
+/** A bolinha flutuante no canto da tela: abre sempre uma conversa nova. */
 export function montarXuxu() {
   if (document.querySelector('.xuxu-bolha')) return;
   const b = document.createElement('button');
