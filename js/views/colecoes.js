@@ -998,7 +998,27 @@ export const lugares = criarColecao({
     { nome: 'comentario', tipo: 'area', rotulo: 'Comentários', linhas: 3 },
     { nome: 'fotos', tipo: 'fotos', rotulo: 'Fotos', dica: 'a primeira vira a carinha do lugar na lista e no mapa' },
   ],
-  aoAbrirDetalhe: (sheet, it) => preencherTempos(sheet, it),
+  aoAbrirDetalhe: (sheet, it) => {
+    preencherTempos(sheet, it);
+    const inp = sheet.querySelector('[data-foto-lugar]');
+    inp?.addEventListener('change', async () => {
+      const arq = inp.files?.[0];
+      if (!arq) return;
+      const caixa = inp.closest('.btn-foto-lugar');
+      caixa.classList.add('enviando');
+      caixa.querySelector('strong').textContent = 'Colocando a foto…';
+      try {
+        const ref = await db.enviarFoto(arq, { max: 720, qualidade: 0.82 });
+        await db.atualizar(it.id, { fotos: [ref, ...((db.item(it.id) || it).data.fotos || [])] }, { semEvento: true });
+        toast('Foto do lugar salva 📷');
+        caixa.remove();
+      } catch (e) {
+        caixa.classList.remove('enviando');
+        caixa.querySelector('strong').textContent = 'Pôr a foto do lugar';
+        toast(e.message || 'Não deu pra enviar a foto', 'erro');
+      }
+    });
+  },
   filtros: [
     { v: 'quero', l: '📌 Quero ir', fn: (it) => it.data.status !== 'fomos' },
     { v: 'fomos', l: '✅ Fomos', fn: (it) => it.data.status === 'fomos' },
@@ -1058,6 +1078,11 @@ export const lugares = criarColecao({
     const d = it.data;
     const preco = PRECO.find((p) => p.v === Number(d.preco));
     return `
+      ${
+        d.fotos?.length
+          ? ''
+          : `<label class="btn-foto-lugar"><input type="file" accept="image/*" hidden data-foto-lugar><span class="bfl-e">📷</span><span><strong>Pôr a foto do lugar</strong><small>Um print do perfil no Instagram ou uma foto de lá. Vira a carinha na lista e no mapa.</small></span></label>`
+      }
       ${linhaDetalhe('O que é', rotuloOpcao(TIPOS_LUGAR, d.tipo))}
       ${linhaDetalhe('Status', d.status === 'fomos' ? '✅ Fomos' : '📌 Quero ir')}
       ${linhaDetalhe('Preço', preco ? `${preco.e} · ${esc(preco.l)} por pessoa` : '')}
