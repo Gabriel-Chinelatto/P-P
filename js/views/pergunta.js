@@ -73,42 +73,52 @@ export function pergunta(el, ctx, { embutido = false } = {}) {
   const artigo = p.slug === 'amanda' ? 'a' : 'o';
   const pronome = p.slug === 'amanda' ? 'ela' : 'ele';
 
-  // Pergunta extra do Xuxu (a mais recente)
-  const extra = db.lista('pergunta_extra')[0];
-  const qExtra = extra ? `x-${extra.id}` : null;
+  // Perguntas extras do Xuxu: ficam no dia em que foram pedidas. Virou o dia, vão pro histórico.
+  const diaExtra = (x) => x.data.dia || hojeISO(new Date(x.created_at));
+  const extras = db.lista('pergunta_extra');
+  const extrasHoje = extras.filter((x) => diaExtra(x) === hoje.dia).reverse(); // a primeira do dia em cima
+  const qsHoje = new Set(extrasHoje.map((x) => `x-${x.id}`));
+  const respostaDe = (q, slug) => todas.find((r) => r.data.q === q && db.slugDe(r) === slug);
 
-  // Histórico: perguntas anteriores agrupadas
+  // Histórico: perguntas anteriores agrupadas (inclusive as extras de outros dias, mesmo sem resposta ainda)
   const porQ = new Map();
   for (const r of todas) {
     const chave = r.data.q ?? `d${r.data.dia}`;
-    if (chave === hoje.q || chave === qExtra) continue;
+    if (chave === hoje.q || qsHoje.has(chave)) continue;
     if (!porQ.has(chave)) porQ.set(chave, []);
     porQ.get(chave).push(r);
   }
-  const historico = [...porQ.values()]
-    .map((rs) => ({ rs, dia: rs.map((r) => r.data.dia || '').sort().pop() }))
-    .sort((a, b) => (a.dia < b.dia ? 1 : -1))
+  const extrasPorQ = new Map(extras.map((x) => [`x-${x.id}`, x]));
+  for (const [q, x] of extrasPorQ) if (!qsHoje.has(q) && !porQ.has(q)) porQ.set(q, []);
+  const historico = [...porQ]
+    .map(([q, rs]) => {
+      const x = extrasPorQ.get(q);
+      const dia = x ? diaExtra(x) : rs.map((r) => r.data.dia || '').sort().pop();
+      return { q, rs, dia, extra: x || null };
+    })
+    .sort((a, b) => (a.dia < b.dia ? 1 : a.dia > b.dia ? -1 : 0))
     .slice(0, 80);
   const doisResponderam = respondidasPelosDois('9999').size;
 
-  const extraMinha = extra && todas.find((r) => r.data.q === qExtra && db.slugDe(r) === ctx.eu.slug);
-  const extraDele = extra && todas.find((r) => r.data.q === qExtra && db.slugDe(r) === p.slug);
-  const podePedir = !extra || (extraMinha && extraDele);
-  const cardExtra = extra
-    ? `<section class="card pergunta-card pergunta-extra">
-        <span class="pergunta-data">✨ Pergunta extra do Xuxu · ${fmtData(extra.data.dia || extra.created_at, { curto: true, ano: false })}</span>
-        <h2 class="pergunta-texto">${esc(extra.data.texto)}</h2>
-        ${
-          extraMinha
-            ? `<div class="conversa">${bolha(ctx.eu.slug, extraMinha.data.texto, true)}${extraDele ? bolha(p.slug, extraDele.data.texto, false) : `<div class="esperando">${avatar(p.slug, 'sm')}<span>Esperando ${esc(p.nome)} responder<span class="pontinhos"><i></i><i></i><i></i></span></span></div>`}</div>`
-            : `<form class="responder" data-form-resposta data-q="${esc(qExtra)}" data-pergunta="${esc(extra.data.texto)}" data-dia="${esc(extra.data.dia || hojeISO())}">
-                <textarea name="texto" rows="3" placeholder="Minha resposta…" required></textarea>
-                <p class="dica-segredo">${icone('cadeado', 14)} Igual à do dia: a resposta d${artigo} ${esc(p.nome)} só aparece depois da sua.</p>
-                <button type="submit" class="btn btn-primario btn-bloco">Responder</button>
-              </form>`
-        }
-      </section>`
-    : '';
+  const esperando = `<div class="esperando">${avatar(p.slug, 'sm')}<span>Esperando ${esc(p.nome)} responder<span class="pontinhos"><i></i><i></i><i></i></span></span></div>`;
+  const formExtra = (x, linhas = 3) => `<form class="responder" data-form-resposta data-q="x-${esc(x.id)}" data-pergunta="${esc(x.data.texto)}" data-dia="${esc(diaExtra(x))}">
+      <textarea name="texto" rows="${linhas}" placeholder="Minha resposta…" required></textarea>
+      <p class="dica-segredo">${icone('cadeado', 14)} Igual à do dia: a resposta d${artigo} ${esc(p.nome)} só aparece depois da sua.</p>
+      <button type="submit" class="btn btn-primario btn-bloco">Responder</button>
+    </form>`;
+  const podePedir = extrasHoje.every((x) => respostaDe(`x-${x.id}`, ctx.eu.slug) && respostaDe(`x-${x.id}`, p.slug));
+  const cardExtra = extrasHoje
+    .map((x) => {
+      const q = `x-${x.id}`;
+      const minhaX = respostaDe(q, ctx.eu.slug);
+      const deleX = respostaDe(q, p.slug);
+      return `<section class="card pergunta-card pergunta-extra">
+        <span class="pergunta-data">✨ Pergunta extra do Xuxu · hoje</span>
+        <h2 class="pergunta-texto">${esc(x.data.texto)}</h2>
+        ${minhaX ? `<div class="conversa">${bolha(ctx.eu.slug, minhaX.data.texto, true)}${deleX ? bolha(p.slug, deleX.data.texto, false) : esperando}</div>` : formExtra(x)}
+      </section>`;
+    })
+    .join('');
   const botaoExtra = podePedir
     ? `<button type="button" class="card card-ideias card-xuxu" data-acao="pergunta-xuxu"><span class="card-ideias-emojis">✨</span><span class="card-ideias-texto"><strong>Quer mais uma? Pede pro Xuxu</strong><small>Uma pergunta nova, pensada no que a gente vive</small></span>${icone('seta', 18)}</button>`
     : '';
@@ -138,14 +148,20 @@ export function pergunta(el, ctx, { embutido = false } = {}) {
       historico.length
         ? `<h3 class="grupo-titulo">Nossas respostas</h3>
           <div class="lista">${historico
-            .map(({ rs, dia }) => {
+            .map(({ rs, dia, extra: x }) => {
               const eu = rs.find((r) => db.slugDe(r) === ctx.eu.slug);
               const ele = rs.find((r) => db.slugDe(r) === p.slug);
-              return `<details class="card historico-card">
-                <summary><span class="historico-data">${dia ? fmtData(dia, { curto: true }) : ''}</span><span class="historico-q">${esc(rs[0].data.pergunta || PERGUNTAS[rs[0].data.q] || '')}</span>${icone('seta', 16)}</summary>
+              const texto = x ? x.data.texto : rs[0].data.pergunta || PERGUNTAS[rs[0].data.q] || '';
+              const falta = !eu;
+              return `<details class="card historico-card${x ? ' historico-extra' : ''}${falta && x ? ' historico-falta' : ''}">
+                <summary>${
+                  x
+                    ? `<span class="historico-col"><span class="historico-data">✨ Pergunta extra · ${fmtData(dia, { curto: true, ano: false })}${falta ? ' · <b>falta você</b>' : ''}</span><span class="historico-q">${esc(texto)}</span></span>`
+                    : `<span class="historico-data">${dia ? fmtData(dia, { curto: true }) : ''}</span><span class="historico-q">${esc(texto)}</span>`
+                }${icone('seta', 16)}</summary>
                 <div class="conversa">
-                  ${eu ? bolha(ctx.eu.slug, eu.data.texto, true) : `<p class="texto-2 pequeno">Você ainda não respondeu essa. Ela volta depois de um ano 😉</p>`}
-                  ${ele ? bolha(p.slug, ele.data.texto, false) : `<p class="texto-2 pequeno">${esc(p.nome)} ainda não respondeu essa.</p>`}
+                  ${eu ? bolha(ctx.eu.slug, eu.data.texto, true) : x ? formExtra(x, 3) : `<p class="texto-2 pequeno">Você ainda não respondeu essa. Ela volta depois de um ano 😉</p>`}
+                  ${eu ? (ele ? bolha(p.slug, ele.data.texto, false) : `<p class="texto-2 pequeno">${esc(p.nome)} ainda não respondeu essa.</p>`) : ''}
                 </div>
               </details>`;
             })
@@ -166,7 +182,7 @@ export function pergunta(el, ctx, { embutido = false } = {}) {
     const b = e.target.closest('[data-acao="pergunta-xuxu"]');
     if (!b) return;
     comCarregando(b, async () => {
-      const feitas = [...new Set(todas.map((r) => r.data.pergunta).filter(Boolean)), hoje.texto, ...db.lista('pergunta_extra').map((x) => x.data.texto)].slice(0, 40);
+      const feitas = [...new Set([...db.lista('pergunta_extra').map((x) => x.data.texto), hoje.texto, ...todas.map((r) => r.data.pergunta).filter(Boolean)])].slice(0, 40);
       const texto = (await chamarXuxu('pergunta', { pedido: `Perguntas que já fizemos (não repita):\n${feitas.map((f) => `- ${f}`).join('\n')}` })).split('\n').find((l) => l.trim()).replace(/^[-*\d.\s"]+|"$/g, '').trim();
       await db.adicionar('pergunta_extra', { texto, dia: hojeISO() });
       celebrar(['✨', '💬', '💛']);

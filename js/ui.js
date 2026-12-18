@@ -163,33 +163,85 @@ export function abrirSheet({ titulo = null, html = '', classe = '', aoAbrir, aoF
   });
   sheet.querySelector('.sheet-fechar')?.addEventListener('click', () => fechar());
 
-  // Arrastar para baixo para fechar (pela alça ou pelo cabeçalho).
-  let y0 = null;
-  let dy = 0;
-  const alvoArraste = [sheet.querySelector('.sheet-alca'), sheet.querySelector('.sheet-cab')].filter(Boolean);
-  for (const a of alvoArraste) {
-    a.addEventListener('touchstart', (e) => {
-      y0 = e.touches[0].clientY;
-      dy = 0;
-      sheet.style.transition = 'none';
-    }, { passive: true });
-    a.addEventListener('touchmove', (e) => {
-      if (y0 === null) return;
-      dy = Math.max(0, e.touches[0].clientY - y0);
-      sheet.style.transform = `translateY(${dy}px)`;
-    }, { passive: true });
-    a.addEventListener('touchend', () => {
-      sheet.style.transition = '';
-      if (dy > 110) fechar();
-      else sheet.style.transform = '';
-      y0 = null;
-    });
-  }
+  ligarArraste(sheet, fundo, () => fechar());
 
   pilha.push(fechar);
   aoAbrir?.(sheet, fechar);
   hidratarFotos(sheet);
   return { sheet, fechar };
+}
+
+/**
+ * Arrastar o painel pra baixo para fechar, igual no iPhone:
+ * pela alça e pelo cabeçalho sempre; pelo conteúdo quando ele já está no topo.
+ * Fecha se arrastar bastante ou se der um "peteleco" rápido pra baixo.
+ */
+function ligarArraste(sheet, fundo, fechar) {
+  let x0 = 0;
+  let y0 = null;
+  let dy = 0;
+  let t0 = 0;
+  let modo = null; // null = decidindo, 'painel' = arrastando, 'nada' = deixa rolar
+  const altura = () => sheet.getBoundingClientRect().height || 600;
+
+  // Algum pedaço entre o dedo e o painel ainda pode rolar pra cima? Então é rolagem, não arraste.
+  const rolouAlgo = (alvo) => {
+    for (let el = alvo; el && el !== sheet; el = el.parentElement) {
+      if (el.scrollTop > 0 && el.scrollHeight > el.clientHeight + 1) return true;
+    }
+    return false;
+  };
+
+  sheet.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 1) return;
+    const alvo = e.target;
+    if (alvo.closest('input, textarea, select, .leaflet-container, [data-sem-arraste]')) {
+      y0 = null;
+      return;
+    }
+    x0 = e.touches[0].clientX;
+    y0 = e.touches[0].clientY;
+    dy = 0;
+    t0 = Date.now();
+    const pelaAlca = alvo.closest('.sheet-alca, .sheet-cab');
+    modo = pelaAlca ? 'painel' : rolouAlgo(alvo) ? 'nada' : null;
+    if (modo === 'painel') sheet.style.transition = 'none';
+  }, { passive: true });
+
+  sheet.addEventListener('touchmove', (e) => {
+    if (y0 === null || modo === 'nada') return;
+    const mx = e.touches[0].clientX - x0;
+    const my = e.touches[0].clientY - y0;
+    if (modo === null) {
+      if (Math.abs(mx) < 6 && Math.abs(my) < 6) return;
+      // Pra cima ou pro lado: é rolagem normal (listas, carrosséis)
+      if (my <= 0 || Math.abs(mx) > Math.abs(my)) {
+        modo = 'nada';
+        return;
+      }
+      modo = 'painel';
+      sheet.style.transition = 'none';
+      y0 = e.touches[0].clientY;
+    }
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    if (e.cancelable) e.preventDefault();
+    sheet.style.transform = `translateY(${dy}px)`;
+    fundo.style.background = `rgba(0, 0, 0, ${Math.max(0, 0.55 * (1 - dy / altura()))})`;
+  }, { passive: false });
+
+  const soltar = () => {
+    if (y0 === null) return;
+    y0 = null;
+    if (modo !== 'painel') return;
+    modo = null;
+    const vel = dy / Math.max(1, Date.now() - t0);
+    sheet.style.transition = '';
+    fundo.style.background = '';
+    if (dy > Math.min(140, altura() * 0.3) || (dy > 30 && vel > 0.6)) fechar();
+    else sheet.style.transform = '';
+  };
+  sheet.addEventListener('touchend', soltar);
+  sheet.addEventListener('touchcancel', soltar);
 }
 
 export function fecharSheets() {

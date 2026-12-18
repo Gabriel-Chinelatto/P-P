@@ -3,7 +3,7 @@
 import { db } from './db.js';
 import { aplicarTema } from './tema.js';
 import { icone, toast, fecharSheets, hidratarFotos, vibrar } from './ui.js';
-import { naoVistos, mostrarBanner, resumoAoAbrir, marcarVisto } from './eventos.js';
+import { naoVistos, mostrarBanner, resumoAoAbrir, marcarResumoVisto } from './eventos.js';
 import { login } from './views/login.js';
 import { inicio } from './views/inicio.js';
 import { roleta } from './views/roleta.js';
@@ -36,6 +36,14 @@ const ABAS = [
   ['agora', 'agora', () => nomeModulo('agora').titulo],
   ['cantinho', 'carta', () => 'Cantinho'],
 ];
+
+// Sem zoom de pinça: a tela fica parada como num app de verdade (o mapa continua com o zoom dele)
+for (const tipo of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(tipo, (e) => e.preventDefault(), { passive: false });
+}
+document.addEventListener('touchmove', (e) => {
+  if (e.touches.length > 1 && !e.target.closest?.('.leaflet-container')) e.preventDefault();
+}, { passive: false });
 
 const app = document.getElementById('app');
 let navegou = false;
@@ -110,6 +118,8 @@ function render({ manterRolagem = false } = {}) {
   const { base, sub } = rotaAtual();
   const chave = `${base}/${sub || ''}`;
   const mesma = view.dataset.rota === chave;
+  // Atualizar a mesma tela (chegou dado novo) não repete a animação de entrada: nada pisca
+  view.classList.toggle('re-render', Boolean(manterRolagem && mesma));
   const y = window.scrollY;
   view.dataset.rota = chave;
   const ctx = contexto();
@@ -144,7 +154,16 @@ document.addEventListener('focusout', () => {
   }, 50);
 });
 
-document.addEventListener('pp-vistos', () => db.eu && atualizarBadges(contexto()));
+document.addEventListener('pp-vistos', () => {
+  if (!db.eu) return;
+  atualizarBadges(contexto());
+  // O número do sino no Início também muda na hora
+  const s = document.querySelector('.sino');
+  if (!s) return;
+  const n = naoVistos().length;
+  s.querySelector('.sino-badge')?.remove();
+  if (n) s.insertAdjacentHTML('beforeend', `<span class="sino-badge">${n > 9 ? '9+' : n}</span>`);
+});
 
 // Navegação por atributos: data-ir="rota" e data-acao="voltar"
 document.addEventListener('click', (e) => {
@@ -190,7 +209,7 @@ function avisarHoraReal() {
   mostrarBanner({
     id: 'real',
     created_by: null,
-    data: { texto: `⚡ É agora! Hora do ${nm}. Você tem 2 minutinhos pra postar.`, emoji: '📸', rota: 'agora', ref_kind: 'foto_dia' },
+    data: { titulo: `Hora do ${nm}!`, texto: `⚡ É agora! Hora do ${nm}. Você tem 2 minutinhos pra postar.`, emoji: '📸', rota: 'agora', ref_kind: 'foto_dia' },
   });
   if (db.eu) atualizarBadges(contexto());
   if (rotaAtual().base === 'agora' || rotaAtual().base === 'inicio') render({ manterRolagem: true });
@@ -230,7 +249,7 @@ function entrar() {
   // O que rolou enquanto você estava fora
   setTimeout(() => {
     if (location.hash.includes('#/inicio') || !location.hash) resumoAoAbrir();
-    else marcarVisto();
+    else marcarResumoVisto();
   }, 700);
   // Veio de uma notificação do celular? Abre direto onde precisa.
   navigator.serviceWorker?.addEventListener?.('message', (e) => {

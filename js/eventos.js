@@ -4,7 +4,7 @@
 
 import { db } from './db.js';
 import { VAPID_PUBLIC_KEY } from '../config.js';
-import { esc, fmtData, fmtRelativo, hojeISO, MESES } from './util.js';
+import { esc, fmtData, hojeISO, MESES, SEMANA, pad, dataLocal, diasEntre } from './util.js';
 import { icone, avatar, abrirSheet, hidratarFotos, toast, vibrar } from './ui.js';
 
 const ROTAS = {
@@ -100,8 +100,12 @@ function gerar(acao, kind, antes, depois) {
 
 db.definirGeradorEventos(gerar);
 
-// ---------------------------------------------------------------- não vistos
+// ---------------------------------------------------------------- lidas e não lidas
+// Tudo antes de "pp-visto" está lido. Depois disso, cada notificação fica não lida
+// até ser tocada (pp-lidos) ou até tocar em "Ler tudo".
 const chaveVisto = () => `pp-visto-${db.eu?.slug}`;
+const chaveLidos = () => `pp-lidos-${db.eu?.slug}`;
+const chaveResumo = () => `pp-resumo-${db.eu?.slug}`;
 
 export function ultimoVisto() {
   let v = localStorage.getItem(chaveVisto());
@@ -112,9 +116,39 @@ export function ultimoVisto() {
   return v;
 }
 
+function lidos() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(chaveLidos()) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+function avisarMudanca() {
+  document.dispatchEvent(new CustomEvent('pp-vistos'));
+}
+
+/** "Ler tudo". */
 export function marcarVisto() {
   localStorage.setItem(chaveVisto(), new Date().toISOString());
-  document.dispatchEvent(new CustomEvent('pp-vistos'));
+  localStorage.removeItem(chaveLidos());
+  avisarMudanca();
+}
+
+/** Marca só algumas notificações como lidas (as que a pessoa tocou). */
+export function marcarLidos(ids) {
+  const v = ultimoVisto();
+  const s = lidos();
+  for (const id of ids) s.add(id);
+  // Guarda só o que ainda importa (o que é mais novo que o "visto")
+  const vivos = new Set(eventosDoOutro().filter((e) => e.created_at > v).map((e) => e.id));
+  localStorage.setItem(chaveLidos(), JSON.stringify([...s].filter((id) => vivos.has(id))));
+  avisarMudanca();
+}
+
+/** O resumo "Enquanto você tava fora" só aparece com coisa nova desde a última vez. */
+export function marcarResumoVisto() {
+  localStorage.setItem(chaveResumo(), new Date().toISOString());
 }
 
 export function eventosDoOutro() {
@@ -123,7 +157,8 @@ export function eventosDoOutro() {
 
 export function naoVistos() {
   const v = ultimoVisto();
-  return eventosDoOutro().filter((e) => e.created_at > v);
+  const l = lidos();
+  return eventosDoOutro().filter((e) => e.created_at > v && !l.has(e.id));
 }
 
 // ---------------------------------------------------------------- abrir o que o evento aponta
@@ -156,84 +191,263 @@ export function mostrarBanner(ev) {
   if (!mostrando) proximoBanner();
 }
 
+const hhmm = (ts) => {
+  const d = new Date(ts);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+let bannerAtual = null;
+
 function proximoBanner() {
   const ev = fila.shift();
   if (!ev) {
     mostrando = false;
+    bannerAtual = null;
     return;
   }
   mostrando = true;
-  const autor = ev.id === 'real' ? null : db.slugDe(ev);
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'notif-banner';
-  b.innerHTML = `${autor ? avatar(autor, 'md') : '<span class="avatar av-md av-pp">P&amp;P</span>'}<span class="notif-corpo"><strong>${autor ? esc(db.nome(autor)) : 'P&amp;P'} <small>agora</small></strong><span>${esc(ev.data.texto)}</span></span><span class="notif-emoji">${ev.data.emoji || '💛'}</span>`;
+  const real = ev.id === 'real';
+  const autor = real ? null : db.slugDe(ev);
+  const b = document.createElement('div');
+  b.setAttribute('role', 'button');
+  b.tabIndex = 0;
+  b.className = `notif-banner${real ? ' notif-real' : ''}`;
+  if (real) {
+    b.innerHTML = `<span class="nr-anel"><span>⚡</span></span>
+      <span class="notif-corpo"><span class="nr-rotulo">P&amp;P Real · agora</span><strong class="nr-titulo">${esc(ev.data.titulo || 'Hora do P&P Real!')}</strong><span class="nr-sub">Câmera de trás e da frente · <b data-nr-tempo>2:00</b></span></span>
+      <span class="nr-camera">${icone('camera', 22)}</span>`;
+  } else {
+    b.innerHTML = `<span class="nb-av">${avatar(autor, 'md')}<i class="nb-tipo">${ev.data.emoji || '💛'}</i></span>
+      <span class="notif-corpo"><span class="nb-topo"><strong>${esc(db.nome(autor))}</strong><small>agora</small></span><span class="nb-texto">${esc(ev.data.texto)}</span></span>`;
+  }
+  b.insertAdjacentHTML('beforeend', '<span class="nb-puxador" aria-hidden="true"></span>');
   document.body.append(b);
+  bannerAtual = b;
   hidratarFotos(b);
-  vibrar([10, 30, 10]);
-  requestAnimationFrame(() => b.classList.add('vis'));
-  const sair = () => {
+  vibrar(real ? [30, 60, 30, 60, 30] : [10, 30, 10]);
+  requestAnimationFrame(() => requestAnimationFrame(() => b.classList.add('vis')));
+
+  let relogio = null;
+  if (real) {
+    const fim = Date.now() + 120_000;
+    const tick = () => {
+      const r = Math.max(0, Math.ceil((fim - Date.now()) / 1000));
+      const t = b.querySelector('[data-nr-tempo]');
+      if (t) t.textContent = `${Math.floor(r / 60)}:${pad(r % 60)}`;
+    };
+    tick();
+    relogio = setInterval(tick, 1000);
+  }
+
+  let saiu = false;
+  const sair = (direcao = 'cima') => {
+    if (saiu) return;
+    saiu = true;
+    clearTimeout(t);
+    clearInterval(relogio);
+    b.style.transition = '';
+    b.style.transform = '';
+    b.style.opacity = '';
+    b.classList.add(direcao === 'cima' ? 'saindo' : 'saindo-lado');
     b.classList.remove('vis');
     setTimeout(() => {
       b.remove();
       proximoBanner();
-    }, 350);
+    }, 380);
   };
-  const t = setTimeout(sair, 5500);
+  const t = setTimeout(sair, real ? 20000 : 6000);
+
+  // Arrastar: pra cima some; pro lado também; solto no meio, volta pro lugar
+  let x0 = null;
+  let y0 = null;
+  let dx = 0;
+  let dy = 0;
+  let t0 = 0;
+  let arrastou = false;
+  b.addEventListener('touchstart', (e) => {
+    x0 = e.touches[0].clientX;
+    y0 = e.touches[0].clientY;
+    dx = dy = 0;
+    t0 = Date.now();
+    arrastou = false;
+    b.style.transition = 'none';
+  }, { passive: true });
+  b.addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    dx = e.touches[0].clientX - x0;
+    dy = e.touches[0].clientY - y0;
+    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) arrastou = true;
+    e.preventDefault();
+    const lado = Math.abs(dx) > Math.abs(dy) * 1.2;
+    const ty = lado ? 0 : dy < 0 ? dy : Math.sqrt(dy) * 3; // pra baixo, resiste
+    const tx = lado ? dx : 0;
+    b.style.transform = `translate(${tx}px, ${ty}px)`;
+    b.style.opacity = String(Math.max(0.2, 1 - Math.max(Math.abs(tx) / 260, ty < 0 ? -ty / 160 : 0)));
+  }, { passive: false });
+  b.addEventListener('touchend', () => {
+    if (y0 === null) return;
+    const vel = Math.abs(dy) / Math.max(1, Date.now() - t0);
+    const lado = Math.abs(dx) > Math.abs(dy) * 1.2;
+    y0 = null;
+    if (!lado && (dy < -36 || (dy < -12 && vel > 0.5))) return sair('cima');
+    if (lado && Math.abs(dx) > 90) return sair('lado');
+    b.style.transition = '';
+    b.style.transform = '';
+    b.style.opacity = '';
+  });
   b.addEventListener('click', () => {
-    clearTimeout(t);
+    if (arrastou) return;
     sair();
-    marcarVisto();
+    if (!real) marcarLidos([ev.id]);
     abrirReferencia(ev);
   });
-  let y0 = null;
-  b.addEventListener('touchstart', (e) => (y0 = e.touches[0].clientY), { passive: true });
-  b.addEventListener('touchmove', (e) => {
-    if (y0 !== null && e.touches[0].clientY - y0 < -25) {
-      y0 = null;
-      clearTimeout(t);
-      sair();
-    }
-  }, { passive: true });
 }
 
 // ---------------------------------------------------------------- central de notificações
-function linhaEvento(ev, vistoEm) {
+// Várias coisas iguais seguidas (ex.: 5 lugares em 10 minutos) viram uma linha só.
+const AGRUPAR = {
+  lugar: { prefixo: 'Achei um lugar pra gente ir: ', plural: (n) => `Achei ${n} lugares pra gente ir` },
+  hobby: { prefixo: 'Coloquei "', plural: (n) => `Coloquei ${n} hobbies na nossa lista`, limpar: (t) => t.replace(/^Coloquei "|" nos nossos hobbies$/g, '') },
+  filme: { prefixo: 'Coloquei ', plural: (n) => `Coloquei ${n} filmes e séries na nossa fila`, limpar: (t) => t.replace(/^Coloquei | na nossa fila$/g, '') },
+  receita: { prefixo: 'Salvei uma receita pra gente fazer: ', plural: (n) => `Salvei ${n} receitas pra gente fazer` },
+  sonho: { prefixo: 'Um dia a gente vai: ', plural: (n) => `Sonhei ${n} sonhos novos pra gente ✨`, limpar: (t) => t.replace(/^Um dia a gente vai: | ✨$/g, '') },
+  data: { prefixo: 'Anotei uma data especial: ', plural: (n) => `Anotei ${n} datas especiais` },
+  memoria: { prefixo: 'Guardei uma memória nossa: ', plural: (n) => `Guardei ${n} memórias nossas` },
+  motivo: { prefixo: 'Coloquei um papelzinho', plural: (n) => `Coloquei ${n} papeizinhos novos no potinho 🫙`, semNomes: true },
+};
+
+function agrupar(lista) {
+  const grupos = [];
+  for (const ev of lista) {
+    const k = ev.data.ref_kind;
+    const regra = AGRUPAR[k];
+    const ult = grupos.at(-1);
+    const mesmoDia = ult && hojeISO(new Date(ult.evs.at(-1).created_at)) === hojeISO(new Date(ev.created_at));
+    if (
+      regra && ult && ult.kind === k && mesmoDia && db.slugDe(ult.evs[0]) === db.slugDe(ev) &&
+      String(ev.data.texto || '').startsWith(regra.prefixo) && String(ult.evs[0].data.texto || '').startsWith(regra.prefixo) &&
+      new Date(ult.evs.at(-1).created_at) - new Date(ev.created_at) < 90 * 60000
+    ) {
+      ult.evs.push(ev);
+    } else grupos.push({ kind: k, evs: [ev] });
+  }
+  return grupos;
+}
+
+function rotuloDia(iso) {
+  const d = dataLocal(iso);
+  const dias = diasEntre(d, new Date());
+  if (dias === 0) return 'Hoje';
+  if (dias === 1) return 'Ontem';
+  const semana = SEMANA[d.getDay()];
+  const nome = semana[0].toUpperCase() + semana.slice(1);
+  if (dias < 7) return `${nome}, ${fmtData(d, { curto: true, ano: false })}`;
+  return fmtData(d, { ano: d.getFullYear() !== new Date().getFullYear() });
+}
+
+function linhaGrupo(g, naoLidas) {
+  const ev = g.evs[0];
   const autor = db.slugDe(ev);
-  const novo = vistoEm && ev.created_at > vistoEm;
-  return `<button type="button" class="notif-linha ${novo ? 'novo' : ''}" data-ev="${ev.id}">
-    ${avatar(autor, 'md')}
-    <span class="notif-corpo"><span>${esc(ev.data.texto)}</span><small>${ev.data.emoji || '💛'} ${fmtRelativo(ev.created_at)}</small></span>
-    ${novo ? '<span class="ponto-novo"></span>' : ''}
+  const novo = g.evs.some((e) => naoLidas.has(e.id));
+  const regra = AGRUPAR[g.kind];
+  let texto = ev.data.texto;
+  let detalhe = '';
+  if (g.evs.length > 1) {
+    texto = regra.plural(g.evs.length);
+    if (!regra.semNomes) {
+      const nomes = g.evs.map((e) => (regra.limpar ? regra.limpar(e.data.texto) : e.data.texto.slice(regra.prefixo.length)));
+      detalhe = nomes.length > 3 ? `${nomes.slice(0, 2).join(', ')} e mais ${nomes.length - 2}` : `${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}`;
+    }
+  }
+  return `<button type="button" class="nc-item ${novo ? 'novo' : ''}" data-evs="${g.evs.map((e) => e.id).join(',')}">
+    <span class="nb-av">${avatar(autor, 'md')}<i class="nb-tipo">${ev.data.emoji || '💛'}</i></span>
+    <span class="nc-corpo">
+      <span class="nc-topo"><strong>${esc(db.nome(autor))}</strong><time>${hhmm(ev.created_at)}</time></span>
+      <span class="nc-texto">${esc(texto)}</span>
+      ${detalhe ? `<span class="nc-detalhe">${esc(detalhe)}</span>` : ''}
+    </span>
+    ${novo ? '<span class="ponto-novo" aria-label="não lida"></span>' : ''}
   </button>`;
 }
 
+function htmlLista(lista, filtro) {
+  const nl = new Set(naoVistos().map((e) => e.id));
+  const mostrar = filtro === 'nao' ? lista.filter((e) => nl.has(e.id)) : lista;
+  if (!mostrar.length) {
+    return filtro === 'nao'
+      ? '<div class="vazio nc-vazio"><div class="vazio-emoji">✨</div><h3>Tudo lido!</h3><p>Nenhuma novidade esperando por você.</p></div>'
+      : '';
+  }
+  const porDia = new Map();
+  for (const g of agrupar(mostrar)) {
+    const dia = hojeISO(new Date(g.evs[0].created_at));
+    if (!porDia.has(dia)) porDia.set(dia, []);
+    porDia.get(dia).push(g);
+  }
+  return [...porDia]
+    .map(([dia, gs]) => `<section class="nc-secao"><h4 class="nc-dia">${rotuloDia(dia)}</h4><div class="nc-bloco">${gs.map((g) => linhaGrupo(g, nl)).join('')}</div></section>`)
+    .join('');
+}
+
 export function abrirCentral({ titulo = 'Notificações', so = null } = {}) {
-  const visto = ultimoVisto();
-  const lista = (so || eventosDoOutro()).slice(0, 80);
+  const lista = (so || eventosDoOutro()).slice(0, 150);
   const outro = db.eu.slug === 'gabriel' ? 'amanda' : 'gabriel';
+  let filtro = 'todas';
+  const barra = () => {
+    const n = naoVistos().length;
+    return `<div class="nc-barra">
+      <div class="seg nc-seg" role="tablist">
+        <button type="button" role="tab" class="${filtro === 'todas' ? 'ativo' : ''}" data-filtro="todas">Todas</button>
+        <button type="button" role="tab" class="${filtro === 'nao' ? 'ativo' : ''}" data-filtro="nao">Não lidas${n ? ` <b>${n > 99 ? '99+' : n}</b>` : ''}</button>
+      </div>
+      <button type="button" class="nc-ler" data-ler-tudo ${n ? '' : 'disabled'}>${icone('check', 16)} Ler tudo</button>
+    </div>`;
+  };
   abrirSheet({
     titulo: esc(titulo),
+    classe: 'sheet-notif',
     html: lista.length
-      ? `<div class="notif-lista">${lista.map((e) => linhaEvento(e, visto)).join('')}</div>`
+      ? `<div data-nc-barra>${barra()}</div><div class="nc-lista" data-nc-lista>${htmlLista(lista, filtro)}</div>`
       : `<div class="vazio"><div class="vazio-emoji">🔔</div><h3>Tudo quietinho por aqui</h3><p>Quando ${esc(db.nome(outro))} fizer alguma coisa no app, aparece aqui.</p></div>`,
     aoAbrir: (sheet, fechar) => {
-      hidratarFotos(sheet);
+      const redesenhar = () => {
+        const b = sheet.querySelector('[data-nc-barra]');
+        const l = sheet.querySelector('[data-nc-lista]');
+        if (!b || !l) return;
+        b.innerHTML = barra();
+        l.innerHTML = htmlLista(lista, filtro);
+        hidratarFotos(l);
+      };
       sheet.addEventListener('click', (e) => {
-        const b = e.target.closest('[data-ev]');
+        const f = e.target.closest('[data-filtro]');
+        if (f) {
+          filtro = f.dataset.filtro;
+          vibrar(8);
+          return redesenhar();
+        }
+        if (e.target.closest('[data-ler-tudo]')) {
+          marcarVisto();
+          vibrar(12);
+          redesenhar();
+          return toast('Tudo marcado como lido ✓');
+        }
+        const b = e.target.closest('[data-evs]');
         if (!b) return;
-        const ev = db.item(b.dataset.ev);
+        const ids = b.dataset.evs.split(',');
+        marcarLidos(ids);
+        const ev = db.item(ids[0]);
         fechar();
-        if (ev) setTimeout(() => abrirReferencia(ev), 250);
+        if (ev) setTimeout(() => abrirReferencia(ids.length > 1 ? { data: { rota: ev.data.rota, ref_kind: null } } : ev), 250);
       });
     },
-    aoFechar: marcarVisto,
   });
 }
 
-/** Ao abrir o app: mostra o que o outro fez enquanto estava fora. */
+/** Ao abrir o app: mostra o que o outro fez enquanto estava fora (só o que é novo desde o último resumo). */
 export function resumoAoAbrir() {
-  const nv = naoVistos();
+  const desde = localStorage.getItem(chaveResumo()) || '';
+  const nv = naoVistos().filter((e) => e.created_at > desde);
+  marcarResumoVisto();
   if (!nv.length) return;
   const outro = db.eu.slug === 'gabriel' ? 'amanda' : 'gabriel';
   abrirCentral({ titulo: `Enquanto você tava fora, ${db.nome(outro)}…`, so: nv });

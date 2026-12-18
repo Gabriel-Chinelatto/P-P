@@ -33,18 +33,28 @@ Deno.serve(async (req) => {
   if (req.headers.get('x-pp-segredo') !== Deno.env.get('WEBHOOK_SEGREDO')) return new Response('não autorizado', { status: 401 });
   const { dia, minutos } = agoraEmBrasilia();
   const hora = 600 + (hash(`pp-real-${dia}`) % 720);
-  if (minutos !== hora) return new Response(`ainda não (hoje é às ${Math.floor(hora / 60)}:${String(hora % 60).padStart(2, '0')})`);
+  // Na hora: aviso pros dois. Um minuto depois: "último minuto" só pra quem ainda não postou.
+  const lembrete = minutos === hora + 1;
+  if (minutos !== hora && !lembrete) return new Response(`ainda não (hoje é às ${Math.floor(hora / 60)}:${String(hora % 60).padStart(2, '0')})`);
 
   const { data: casal } = await sb.from('casal').select('dados').eq('id', 1).maybeSingle();
   const nome = casal?.dados?.nomes?.agora?.titulo || 'P&P Real';
-  const { data: inscricoes } = await sb.from('push_inscricoes').select('*');
+  let { data: inscricoes } = await sb.from('push_inscricoes').select('*');
+  if (lembrete) {
+    const { data: fotos } = await sb.from('items').select('created_by').eq('kind', 'foto_dia').eq('data->>dia', dia);
+    const postaram = new Set((fotos ?? []).map((f) => f.created_by));
+    inscricoes = (inscricoes ?? []).filter((i) => !postaram.has(i.perfil_id));
+  }
+  const mensagem = lembrete
+    ? { tipo: 'real-lembrete', titulo: '⏳ ÚLTIMO MINUTO!', corpo: `O ${nome} fecha em 60 segundos. Corre que ainda dá pra postar na hora! 📸`, rota: 'agora', tag: `real-${dia}` }
+    : { tipo: 'real', titulo: `⚡️ HORA DO ${nome.toUpperCase()} ⚡️`, corpo: '📸 Você tem 2 minutos! Câmera de trás e da frente, do jeitinho que tá agora.', rota: 'agora', tag: `real-${dia}` };
   let enviadas = 0;
   for (const i of inscricoes ?? []) {
     try {
       await webpush.sendNotification(
         { endpoint: i.endpoint, keys: { p256dh: i.p256dh, auth: i.auth } },
-        JSON.stringify({ titulo: `⚡ Hora do ${nome}!`, corpo: 'Você tem 2 minutinhos pra mostrar o que tá fazendo agora 📸', rota: 'agora', tag: `real-${dia}` }),
-        { TTL: 60 * 10, urgency: 'high' }
+        JSON.stringify(mensagem),
+        { TTL: lembrete ? 60 : 60 * 10, urgency: 'high' }
       );
       enviadas++;
     } catch (e) {

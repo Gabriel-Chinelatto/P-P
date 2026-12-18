@@ -1,7 +1,7 @@
 // Service worker do P&P: deixa o app abrir rápido, funcionar com internet fraca
 // e mostra as notificações no celular (push).
 // Ao publicar uma versão nova, aumente o número abaixo.
-const VERSAO = 'pp-v1.7.1';
+const VERSAO = 'pp-v1.8.0';
 
 const ARQUIVOS = [
   './',
@@ -95,7 +95,42 @@ self.addEventListener('fetch', (e) => {
 });
 
 // ---------------------------------------------------------------- notificações (push)
-// O servidor (Edge Function "notificar") manda: { titulo, corpo, rota, tag }
+// O servidor manda: { titulo, corpo, rota, tag } e, nas versões novas das funções,
+// também { tipo, autor, autor_slug, emoji, texto }. Aqui o aviso ganha a cara final:
+// título curto e claro em cima, o recadinho embaixo. O do P&P Real é bem diferente dos outros.
+const CATEGORIA = {
+  hobby: 'Hobbies', sonho: 'Sonhos', memoria: 'Memórias', filme: 'Filmes e séries', lugar: 'Lugares',
+  receita: 'Receitas', presente: 'Presentes', data: 'Datas especiais', motivo: 'Potinho', retrospectiva: 'Retrospectiva',
+  perfil_foto: 'Perfil',
+};
+
+function montarAviso(d) {
+  const autor = d.autor || 'P&P';
+  const dela = d.autor_slug === 'gabriel' ? 'dele' : 'dela';
+  const texto = d.texto || d.corpo || 'Tem novidade no nosso cantinho 💛';
+  switch (d.tipo) {
+    case 'real':
+      return { titulo: d.titulo || '⚡️ HORA DO P&P REAL ⚡️', corpo: d.corpo || '📸 Você tem 2 minutos! Câmera de trás e da frente, do jeitinho que tá agora.', urgente: true };
+    case 'real-lembrete':
+      return { titulo: d.titulo || '⏳ ÚLTIMO MINUTO!', corpo: d.corpo || 'O P&P Real fecha em 60 segundos. Corre que ainda dá pra postar na hora! 📸', urgente: true };
+    case 'foto_dia':
+      return { titulo: `📸 ${autor} postou o P&P Real`, corpo: `Posta a sua pra ver a ${dela} 👀` };
+    case 'reacao':
+      return { titulo: `${autor} reagiu à sua foto ${d.emoji || ''}`.trim(), corpo: 'No P&P Real de hoje' };
+    case 'comentario':
+      return { titulo: `💬 ${autor} comentou sua foto`, corpo: texto.replace(/^Comentei na sua foto: /, '') };
+    case 'carta':
+      return { titulo: `💌 ${autor} · Cartinha`, corpo: texto };
+    case 'resposta':
+      return { titulo: `💬 ${autor} respondeu a pergunta do dia`, corpo: `Responde também pra ver o que ${dela === 'dela' ? 'ela' : 'ele'} disse 👀` };
+    case 'pergunta_extra':
+      return { titulo: '✨ Pergunta extra do Xuxu', corpo: `${autor} pediu uma pergunta nova. Bora responder juntos? 💬` };
+    default:
+      if (d.tipo && CATEGORIA[d.tipo]) return { titulo: `${autor} · ${CATEGORIA[d.tipo]} ${d.emoji || ''}`.trim(), corpo: texto };
+      return { titulo: d.titulo || 'P&P', corpo: texto };
+  }
+}
+
 self.addEventListener('push', (e) => {
   let d = {};
   try {
@@ -103,14 +138,18 @@ self.addEventListener('push', (e) => {
   } catch {
     d = { corpo: e.data?.text() };
   }
-  const titulo = d.titulo || 'P&P';
+  // Versão antiga da função (sem "tipo"): o aviso do P&P Real vem com a tag real-<dia>
+  if (!d.tipo && String(d.tag || '').startsWith('real-')) d.tipo = 'real';
+  const a = montarAviso(d);
   e.waitUntil(
-    Promise.all([somarNoIcone(), self.registration.showNotification(titulo, {
-      body: d.corpo || 'Tem novidade no nosso cantinho 💛',
+    Promise.all([somarNoIcone(), self.registration.showNotification(a.titulo, {
+      body: a.corpo,
       icon: 'icons/icon-192.png',
       badge: 'icons/icon-192.png',
       tag: d.tag || undefined,
       renotify: Boolean(d.tag),
+      requireInteraction: Boolean(a.urgente),
+      timestamp: Date.now(),
       data: { rota: d.rota || 'inicio' },
     })])
   );

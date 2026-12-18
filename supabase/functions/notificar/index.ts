@@ -40,11 +40,18 @@ Deno.serve(async (req) => {
   const para = perfis?.find((p) => p.slug === item.data?.para) ?? perfis?.find((p) => p.id !== item.created_by);
   if (!para) return new Response('sem destinatário');
 
+  // O celular (sw.js) monta o título bonito a partir de tipo/autor/texto.
+  // titulo/corpo ficam como reserva para versões antigas do app.
   const enviadas = await enviarPara([para.id], {
     titulo: `${autor?.nome ?? 'P&P'} ${item.data?.emoji ?? '💛'}`,
     corpo: item.data?.texto ?? 'Tem novidade no nosso cantinho',
     rota: item.data?.rota ?? 'inicio',
     tag: item.data?.ref ?? undefined,
+    tipo: item.data?.ref_kind ?? null,
+    autor: autor?.nome ?? 'P&P',
+    autor_slug: autor?.slug ?? null,
+    emoji: item.data?.emoji ?? '💛',
+    texto: item.data?.texto ?? null,
   });
   return new Response(JSON.stringify({ enviadas }), { headers: { 'content-type': 'application/json' } });
 });

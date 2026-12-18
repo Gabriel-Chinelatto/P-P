@@ -261,7 +261,7 @@ export function cartaoFoto(f, ctx, { compacto = false } = {}) {
       compacto
         ? ''
         : `<div class="real-reacoes">
-        ${reacoes.map((r) => `<span class="reacao-feita" title="${esc(db.nome(db.slugDe(r)))}">${avatar(db.slugDe(r), 'xs')}${r.data.emoji}</span>`).join('')}
+        ${reacoes.map((r) => `<span class="reacao-feita${db.slugDe(r) === ctx.eu.slug ? ' minha' : ''}" title="${esc(db.nome(db.slugDe(r)))}">${avatar(db.slugDe(r), 'xs')}${r.data.emoji}</span>`).join('')}
         ${autor !== ctx.eu.slug ? `<span class="reacao-opcoes">${REACOES.map((e) => `<button type="button" class="reacao ${minhaReacao?.data.emoji === e ? 'ativa' : ''}" data-reagir="${e}">${e}</button>`).join('')}</span>` : ''}
       </div>
       ${comentarios.length ? `<div class="real-comentarios">${comentarios.map((c) => `<p><strong>${esc(db.nome(db.slugDe(c)))}</strong> ${esc(c.data.texto)}</p>`).join('')}</div>` : ''}
@@ -277,6 +277,23 @@ function bloqueado(slug) {
   </article>`;
 }
 
+/** Redesenha só a parte de baixo de um cartão (reações e comentários), sem piscar a foto. */
+function atualizarRodape(card, ctx) {
+  const f = db.item(card.dataset.fotoDia);
+  if (!f) return;
+  const novo = document.createElement('div');
+  novo.innerHTML = cartaoFoto(f, ctx);
+  const n = novo.firstElementChild;
+  for (const sel of ['.real-reacoes', '.real-comentarios']) {
+    const velho = card.querySelector(sel);
+    const fresco = n.querySelector(sel);
+    if (velho && fresco) velho.replaceWith(fresco);
+    else if (velho) velho.remove();
+    else if (fresco) card.querySelector('.real-comentar')?.before(fresco);
+  }
+  hidratarFotos(card);
+}
+
 /** Liga as ações (reagir, comentar, trocar mini) dentro de um elemento. */
 export function ligarAcoesFoto(raiz, ctx) {
   raiz.addEventListener('click', async (e) => {
@@ -289,20 +306,30 @@ export function ligarAcoesFoto(raiz, ctx) {
     }
     const r = e.target.closest('[data-reagir]');
     if (r) {
-      const id = r.closest('[data-foto-dia]').dataset.fotoDia;
+      const card = r.closest('[data-foto-dia]');
+      const id = card.dataset.fotoDia;
       const emoji = r.dataset.reagir;
       const minha = db.lista('reacao').find((x) => x.data.foto === id && db.slugDe(x) === ctx.eu.slug);
       // Dois toques rápidos não podem criar duas reações
-      if (raiz.dataset.reagindo) return;
-      raiz.dataset.reagindo = '1';
+      if (card.dataset.reagindo) return;
+      card.dataset.reagindo = '1';
       vibrar();
+      // Mostra na hora (o banco confirma logo depois)
+      const tirar = minha && minha.data.emoji === emoji;
+      card.querySelectorAll('[data-reagir]').forEach((b) => b.classList.toggle('ativa', !tirar && b === r));
+      card.querySelector('.reacao-feita.minha')?.remove();
+      if (!tirar) {
+        card.querySelector('.reacao-opcoes')?.insertAdjacentHTML('beforebegin', `<span class="reacao-feita minha estourar">${avatar(ctx.eu.slug, 'xs')}${emoji}</span>`);
+        hidratarFotos(card);
+      }
       comCarregando(null, async () => {
         try {
-          if (minha && minha.data.emoji === emoji) await db.remover(minha.id);
+          if (tirar) await db.remover(minha.id);
           else if (minha) await db.atualizar(minha.id, { emoji });
           else await db.adicionar('reacao', { foto: id, emoji, dia: db.item(id)?.data.dia });
         } finally {
-          delete raiz.dataset.reagindo;
+          delete card.dataset.reagindo;
+          atualizarRodape(card, ctx);
         }
       });
     }
@@ -313,10 +340,28 @@ export function ligarAcoesFoto(raiz, ctx) {
     e.preventDefault();
     const t = f.elements.texto.value.trim();
     if (!t) return;
-    const id = f.closest('[data-foto-dia]').dataset.fotoDia;
+    const card = f.closest('[data-foto-dia]');
+    const id = card.dataset.fotoDia;
     f.elements.texto.value = '';
     f.elements.texto.blur();
-    comCarregando(null, () => db.adicionar('comentario', { foto: id, texto: t, dia: db.item(id)?.data.dia }));
+    vibrar();
+    // Aparece na hora, meio apagadinho até o banco confirmar
+    let lista = card.querySelector('.real-comentarios');
+    if (!lista) {
+      f.insertAdjacentHTML('beforebegin', '<div class="real-comentarios"></div>');
+      lista = card.querySelector('.real-comentarios');
+    }
+    lista.insertAdjacentHTML('beforeend', `<p class="enviando"><strong>${esc(ctx.eu.nome)}</strong> ${esc(t)}</p>`);
+    comCarregando(null, async () => {
+      try {
+        await db.adicionar('comentario', { foto: id, texto: t, dia: db.item(id)?.data.dia });
+      } catch (err) {
+        f.elements.texto.value = t;
+        throw err;
+      } finally {
+        atualizarRodape(card, ctx);
+      }
+    });
   });
 }
 
@@ -324,10 +369,25 @@ export function ligarAcoesFoto(raiz, ctx) {
 export function abrirDia(dia, ctx = contextoAtual()) {
   const fotos = db.lista('foto_dia').filter((f) => f.data.dia === dia);
   const d = dataLocal(dia);
+  let parar = null;
   abrirSheet({
     titulo: `${nomeModulo('agora').titulo} · ${SEMANA[d.getDay()]}, ${fmtData(dia, { curto: true, ano: false })}`,
     html: fotos.length ? `<div class="real-feed">${fotos.map((f) => cartaoFoto(f, ctx)).join('')}</div>` : vazio({ emoji: '📸', titulo: 'Nenhuma foto nesse dia' }),
-    aoAbrir: (sheet) => ligarAcoesFoto(sheet, ctx),
+    aoAbrir: (sheet) => {
+      ligarAcoesFoto(sheet, ctx);
+      // Enquanto o painel está aberto, o que o outro faz (reagir, comentar) aparece na hora
+      let t = null;
+      parar = db.aoMudar(() => {
+        clearTimeout(t);
+        t = setTimeout(() => {
+          if (!sheet.isConnected) return parar?.();
+          sheet.querySelectorAll('[data-foto-dia]').forEach((card) => {
+            if (!card.dataset.reagindo && !card.contains(document.activeElement)) atualizarRodape(card, ctx);
+          });
+        }, 80);
+      });
+    },
+    aoFechar: () => parar?.(),
   });
 }
 
