@@ -14,6 +14,8 @@ export const MODULOS = {
   filmes: { titulo: 'Filmes e séries', sub: 'Nossa fila da pipoca', emoji: '🍿' },
   receitas: { titulo: 'Receitas a dois', sub: 'Pra gente cozinhar junto', emoji: '🍳' },
   presentes: { titulo: 'Lista de presentes', sub: 'Pra gente acertar sempre', emoji: '🎁' },
+  versiculos: { titulo: 'Versículos', sub: 'Um por semana, pra guardar no coração', emoji: '📖' },
+  treino: { titulo: 'Treino', sub: 'Cuidar do corpo junto, um incentivando o outro', emoji: '💪' },
 };
 
 export function nomeModulo(chave) {

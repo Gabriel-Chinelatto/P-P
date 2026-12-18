@@ -22,8 +22,10 @@ import { avisarRetrospectiva } from './retrospectiva.js';
 import { abrirAdicionar } from './adicionar.js';
 import { novaSenha } from './views/login.js';
 import { verificarEspaco } from './espaco.js';
+import { versiculos } from './views/versiculos.js';
+import { treino } from './views/treino.js';
 
-const ROTAS = { inicio, hobbies, roleta, agora, calendario, cantinho, sonhos, filmes, lugares, presentes, receitas, datas, ajustes };
+const ROTAS = { inicio, hobbies, roleta, agora, calendario, cantinho, sonhos, filmes, lugares, presentes, receitas, datas, ajustes, versiculos, treino };
 // Endereços antigos continuam funcionando
 const APELIDOS = {
   mais: 'inicio',
@@ -143,7 +145,7 @@ function render({ manterRolagem = false } = {}) {
   if (manterRolagem && mesma) window.scrollTo(0, y);
   else window.scrollTo(0, 0);
 
-  const abaAtiva = ABAS.some(([r]) => r === base) ? base : ['hobbies', 'sonhos', 'filmes', 'lugares', 'receitas', 'presentes', 'ajustes', 'roleta'].includes(base) ? 'inicio' : base === 'datas' ? 'calendario' : 'inicio';
+  const abaAtiva = ABAS.some(([r]) => r === base) ? base : ['hobbies', 'sonhos', 'filmes', 'lugares', 'receitas', 'presentes', 'ajustes', 'roleta', 'versiculos', 'treino'].includes(base) ? 'inicio' : base === 'datas' ? 'calendario' : 'inicio';
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('ativa', t.dataset.tab === abaAtiva));
   esconderBolhaXuxu(base === 'agora');
   atualizarBadges(ctx);
@@ -162,6 +164,11 @@ document.addEventListener('focusout', () => {
     pendente = false;
     render({ manterRolagem: true });
   }, 50);
+});
+
+// O treino em andamento fica só no aparelho: quando começa, minimiza ou termina, redesenha a tela
+document.addEventListener('pp-treino', () => {
+  if (db.eu && ['treino', 'inicio'].includes(rotaAtual().base)) render({ manterRolagem: true });
 });
 
 document.addEventListener('pp-vistos', () => {

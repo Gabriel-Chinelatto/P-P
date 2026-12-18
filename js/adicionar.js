@@ -6,6 +6,7 @@ import { hobbies, sonhos, memorias, filmes, lugares, receitas } from './views/co
 import { abrirNovaData } from './views/datas.js';
 import { escreverCarta } from './views/cartas.js';
 import { novoDesejo } from './views/presentes.js';
+import { montarTreino } from './views/treino.js';
 
 const OPCOES = [
   { id: 'memoria', emoji: '📸', nome: 'Memória', sub: 'Guardar um momento nosso', abrir: (ctx) => memorias.novo(ctx, { data: hojeISO() }) },
@@ -18,6 +19,8 @@ const OPCOES = [
   { id: 'receita', emoji: '🍳', nome: 'Receita', sub: 'Pra fazer junto', abrir: (ctx) => receitas.novo(ctx) },
   { id: 'data', emoji: '📅', nome: 'Data especial', sub: 'Com contagem', abrir: () => abrirNovaData() },
   { id: 'presente', emoji: '🎁', nome: 'Desejo', sub: 'Na minha lista', abrir: (ctx) => novoDesejo(ctx) },
+  { id: 'treino', emoji: '🛠️', nome: 'Treino', sub: 'Montar um treino', abrir: (ctx) => montarTreino(ctx) },
+  { id: 'treinar', emoji: '💪', nome: 'Treinar agora', sub: 'Começar o de hoje', abrir: () => (location.hash = '#/treino') },
 ];
 
 /** Vai para a tela e coloca o cursor no campo (ex.: o papelzinho do potinho). */

@@ -1,7 +1,7 @@
 // Service worker do P&P: deixa o app abrir rápido, funcionar com internet fraca
 // e mostra as notificações no celular (push).
 // Ao publicar uma versão nova, aumente o número abaixo.
-const VERSAO = 'pp-v1.10.0';
+const VERSAO = 'pp-v1.11.0';
 
 const ARQUIVOS = [
   './',
@@ -27,6 +27,10 @@ const ARQUIVOS = [
   'js/backup.js',
   'js/adicionar.js',
   'js/espaco.js',
+  'js/versiculos-lista.js',
+  'js/treino-dados.js',
+  'js/views/versiculos.js',
+  'js/views/treino.js',
   'icons/xuxu.png',
   'js/views/inicio.js',
   'js/views/roleta.js',
@@ -106,7 +110,7 @@ self.addEventListener('fetch', (e) => {
 const CATEGORIA = {
   hobby: 'Hobbies', sonho: 'Sonhos', memoria: 'Memórias', filme: 'Filmes e séries', lugar: 'Lugares',
   receita: 'Receitas', presente: 'Presentes', data: 'Datas especiais', motivo: 'Potinho', retrospectiva: 'Retrospectiva',
-  perfil_foto: 'Perfil',
+  perfil_foto: 'Perfil', treino_feito: 'Treino', treino: 'Treino', versiculo_ok: 'Versículos',
 };
 
 function montarAviso(d) {

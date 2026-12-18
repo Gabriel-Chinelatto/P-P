@@ -12,6 +12,8 @@ import { estadoPergunta } from './pergunta.js';
 import { cartasNovas } from './cartas.js';
 import { motivoDoDia, motivosNovos } from './motivos.js';
 import { estadoAgora } from './agora.js';
+import { cartaoVersiculo } from './versiculos.js';
+import { resumoTreinoInicio, sessaoAtual } from './treino.js';
 
 function saudacao() {
   const h = new Date().getHours();
@@ -70,7 +72,7 @@ function hero() {
 }
 
 // ---------------------------------------------------------------- "Tudo nosso": ordem e telas de cada um
-const PADRAO_TILES = ['hobbies', 'cantinho', 'calendario', 'agora', 'sonhos', 'lugares', 'filmes', 'receitas', 'presentes', 'roleta'];
+const PADRAO_TILES = ['hobbies', 'cantinho', 'calendario', 'agora', 'versiculos', 'treino', 'sonhos', 'lugares', 'filmes', 'receitas', 'presentes', 'roleta'];
 
 /** Do jeito que cada um arrumou (fica no banco, então vale no celular novo também). */
 function arrumacao(slug) {
@@ -152,6 +154,8 @@ function tiles(ctx) {
     ['cantinho', 'cantinho', nCartas + nMotivos ? `${nCartas + nMotivos} esperando você 💛` : 'Cartinhas, potinho e pergunta', 'c-rosa', nCartas + nMotivos],
     ['calendario', 'calendario', `${n('memoria')} ${n('memoria') === 1 ? 'memória' : 'memórias'}`, 'c-lilas'],
     ['agora', 'agora', 'A foto do dia', 'c-amarelo'],
+    ['versiculos', 'versiculos', `${n('versiculo_ok', (i) => db.slugDe(i) === ctx.eu.slug)} decorados por você`, 'c-azul'],
+    ['treino', 'treino', resumoTreinoInicio(ctx), 'c-verde'],
     ['sonhos', 'sonhos', `${n('sonho', (i) => !i.data.feito)} na lista`, 'c-azul'],
     ['lugares', 'lugares', `${n('lugar', (i) => i.data.status !== 'fomos')} pra conhecer`, 'c-verde'],
     ['filmes', 'filmes', `${n('filme', (i) => i.data.status !== 'visto')} na fila`, 'c-vermelho'],
@@ -192,6 +196,8 @@ export function inicio(el, ctx) {
     avisos.push(`<button type="button" class="aviso aviso-real" data-ir="agora"><span class="aviso-e">⚡</span><span><strong>${real.naJanela ? `É agora! Hora do ${esc(nmReal)}` : `Falta a sua foto de hoje no ${esc(nmReal)}`}</strong><small>${real.naJanela ? 'Corre, são só 2 minutinhos!' : 'Ainda dá tempo de postar'}</small></span>${icone('camera', 18)}</button>`);
   if (cartas.length) avisos.push(`<button type="button" class="aviso aviso-carta" data-ir="cantinho/cartas"><span class="aviso-e">💌</span><span><strong>${cartas.length === 1 ? 'Chegou uma cartinha pra você!' : `Chegaram ${cartas.length} cartinhas pra você!`}</strong><small>De ${esc(p.nome)}. Toca pra abrir</small></span>${icone('seta', 16)}</button>`);
   if (novosMotivos.length) avisos.push(`<button type="button" class="aviso" data-ir="cantinho/potinho"><span class="aviso-e">🫙</span><span><strong>${novosMotivos.length} ${novosMotivos.length === 1 ? 'papelzinho novo' : 'papeizinhos novos'} no potinho</strong><small>${esc(p.nome)} escreveu pensando em você</small></span>${icone('seta', 16)}</button>`);
+  const sessao = sessaoAtual();
+  if (sessao) avisos.push(`<button type="button" class="aviso" data-ir="treino"><span class="aviso-e">${esc(sessao.emoji || '💪')}</span><span><strong>${esc(sessao.nome)} em andamento</strong><small>Toca pra continuar de onde parou</small></span>${icone('seta', 16)}</button>`);
   const espaco = avisoEspaco();
   if (espaco) avisos.push(espaco);
   if (prox && prox.dias <= 3) avisos.push(`<button type="button" class="aviso aviso-data" data-ir="calendario"><span class="aviso-e">${prox.emoji}</span><span><strong>${esc(prox.titulo)}</strong><small>${textoContagem(prox.dias)}${prox.dias > 0 ? `, ${fmtData(prox.data, { curto: true, ano: false })}` : ''}</small></span>${icone('seta', 16)}</button>`);
@@ -225,6 +231,8 @@ export function inicio(el, ctx) {
     </div>
 
     ${motivo ? `<button type="button" class="card motivo-dia papel-${p.slug}" data-ir="cantinho/potinho"><span class="motivo-dia-rotulo">🫙 Do potinho, pra você lembrar hoje</span><p>“${esc(motivo.data.texto)}”</p><span class="motivo-dia-de">— ${esc(p.nome)}</span></button>` : ''}
+
+    ${cartaoVersiculo(ctx)}
 
     <h3 class="grupo-titulo grupo-com-acao"><span>Tudo nosso</span><button type="button" class="btn-link" data-acao="editar-inicio">${icone('editar', 14)} Editar</button></h3>
     <div class="mais-grade">${tiles(ctx)}</div>

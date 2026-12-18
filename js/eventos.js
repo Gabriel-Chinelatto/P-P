@@ -25,6 +25,9 @@ const ROTAS = {
   perfil_foto: 'inicio',
   pergunta_extra: 'cantinho/pergunta',
   retrospectiva: 'inicio',
+  versiculo_ok: 'versiculos',
+  treino: 'treino',
+  treino_feito: 'treino',
 };
 
 const STATUS_HOBBY = {
@@ -65,6 +68,9 @@ function gerar(acao, kind, antes, depois) {
       case 'reacao': texto = `Reagi à sua foto de hoje ${d.emoji}`; emoji = d.emoji || '😍'; break;
       case 'comentario': texto = `Comentei na sua foto: "${d.texto}"`; emoji = '💬'; break;
       case 'pergunta_extra': texto = 'Pedi uma pergunta extra pro Xuxu. Responde comigo? 💬'; emoji = '✨'; break;
+      case 'versiculo_ok': texto = `Decorei o versículo da semana: ${d.ref} 📖`; emoji = '📖'; break;
+      case 'treino': texto = d.dono === 'juntos' ? `Montei um treino pra gente: ${d.nome}` : `Montei um treino novo: ${d.nome}`; emoji = '🛠️'; break;
+      case 'treino_feito': texto = d.juntos ? `A gente treinou junto: ${d.nome} (${d.duracao_min} min) 👫` : `Treinei hoje: ${d.nome} (${d.duracao_min} min)`; emoji = '💪'; break;
       case 'retrospectiva': {
         const [ano, mes] = String(d.mes || '').split('-').map(Number);
         texto = `A nossa retrospectiva de ${mes ? MESES[mes - 1] : 'mês'} chegou! Vem ver ✨`;
@@ -89,19 +95,20 @@ function gerar(acao, kind, antes, depois) {
       case 'carta': if (d.aberta_em && !a.aberta_em) { texto = 'Abri sua cartinha… 🥹'; emoji = '💌'; } break;
       case 'motivo': if (d.lido && !a.lido) { texto = 'Tirei um papelzinho do potinho e meu coração derreteu'; emoji = '🫙'; } break;
       case 'perfil_foto': texto = 'Troquei minha foto de perfil 😄'; emoji = '🤳'; break;
+      case 'treino_feito': if (d.forca?.[eu] && !a.forca?.[eu]) { texto = `Mandei força pro seu treino (${d.nome}) 💪`; emoji = '💪'; } break;
       default: break;
     }
   }
   if (!texto) return null;
   // Recadinhos sobre o que o outro escreveu vão para o autor
-  const para = kind === 'carta' && acao === 'editar' ? db.slugDe(depois) : undefined;
+  const para = (kind === 'carta' || kind === 'treino_feito') && acao === 'editar' ? db.slugDe(depois) : undefined;
   return { texto, emoji, rota: ROTAS[kind] || 'inicio', push: vaiProCelular(acao, kind), ...(para ? { para } : {}) };
 }
 
 // Notificação no celular só do que é pra pessoa e pede resposta. O resto (lugar, hobby, filme…)
 // aparece no sino e no resumo quando abre o app. A função "notificar" respeita o campo push.
 const PUSH_AO_CRIAR = new Set(['carta', 'motivo', 'resposta', 'foto_dia', 'reacao', 'comentario', 'pergunta_extra', 'retrospectiva']);
-const PUSH_AO_EDITAR = new Set(['carta', 'motivo']); // "abri sua cartinha", "tirei um papelzinho"
+const PUSH_AO_EDITAR = new Set(['carta', 'motivo', 'treino_feito']); // "abri sua cartinha", "tirei um papelzinho", "mandei força"
 function vaiProCelular(acao, kind) {
   return acao === 'criar' ? PUSH_AO_CRIAR.has(kind) : PUSH_AO_EDITAR.has(kind);
 }

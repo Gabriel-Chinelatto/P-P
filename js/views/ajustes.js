@@ -10,7 +10,7 @@ import { aplicarTema } from '../tema.js';
 import { ativarNotificacoes, pushAtivo, suportaPush } from '../eventos.js';
 import { LUGARES_LIMEIRA } from '../dados.js';
 
-const VERSAO = '1.10';
+const VERSAO = '1.11';
 
 function instalado() {
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
