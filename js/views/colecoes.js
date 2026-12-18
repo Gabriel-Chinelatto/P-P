@@ -8,7 +8,7 @@ import { IDEIAS_HOBBIES } from '../dados.js';
 import { LIMEIRA } from '../limeira.js';
 import { cartaoCinema, abrirCinema } from '../cinema.js';
 import { abrirChatXuxu } from '../xuxu.js';
-import { pontos, completarCoordenadas, corrigirCoordenadas, blocoTempos, preencherTempos, imgLogo } from '../lugares-extra.js';
+import { pontos, completarCoordenadas, corrigirCoordenadas, lerCoordenadas, blocoTempos, preencherTempos, imgLogo } from '../lugares-extra.js';
 
 const PESSOAS = ['gabriel', 'amanda'];
 const opcaoDe = (lista, v) => lista.find((o) => String(o.v) === String(v));
@@ -991,6 +991,14 @@ export const lugares = criarColecao({
       ],
     },
     { nome: 'endereco', tipo: 'texto', rotulo: 'Endereço', dica: 'preenche sozinho quando escolhe da busca', max: 160 },
+    {
+      nome: 'coordenadas',
+      tipo: 'texto',
+      rotulo: 'Localização exata',
+      dica: 'opcional · pro tempo de carro ficar certinho: no Google Maps, segure o dedo no lugar e copie os números',
+      placeholder: '-22.5524, -47.4323',
+      max: 200,
+    },
     { nome: 'instagram', tipo: 'texto', rotulo: 'Instagram', dica: 'opcional · vira a foto do lugar no mapa', placeholder: '@perfil', max: 60 },
     { nome: 'link', tipo: 'link', rotulo: 'Cardápio ou site', dica: 'opcional', placeholder: 'https://' },
     { nome: 'voltaria', tipo: 'escolha', rotulo: 'Voltaríamos?', opcoes: VOLTARIA, nulo: true, mostrarSe: (v) => v.status === 'fomos' },
@@ -999,6 +1007,17 @@ export const lugares = criarColecao({
     { nome: 'comentario', tipo: 'area', rotulo: 'Comentários', linhas: 3 },
     { nome: 'fotos', tipo: 'fotos', rotulo: 'Fotos', dica: 'a primeira vira a carinha do lugar na lista e no mapa' },
   ],
+  antesDeSalvar: (v, it) => {
+    const r = { ...v };
+    delete r.coordenadas;
+    const c = lerCoordenadas(v.coordenadas);
+    if (c) Object.assign(r, { lat: c.lat, lon: c.lon, coord_aprox: false, coord_manual: true });
+    else if (it && (v.endereco || '') !== (it.data.endereco || '') && v.lat === it.data.lat && !it.data.coord_manual) {
+      // Mudou o endereço na mão: o pino antigo não vale mais, o app procura de novo
+      Object.assign(r, { lat: null, lon: null, coord_aprox: null });
+    }
+    return r;
+  },
   aoAbrirDetalhe: (sheet, it) => {
     preencherTempos(sheet, it);
     const inp = sheet.querySelector('[data-foto-lugar]');

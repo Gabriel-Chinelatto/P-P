@@ -7,6 +7,7 @@
 import { db } from './db.js';
 import { esc } from './util.js';
 import { LIMEIRA } from './limeira.js';
+import { abrirSheet, toast } from './ui.js';
 
 
 const CAIXA = [-47.52, -22.7, -47.25, -22.42]; // oeste, sul, leste, norte (Limeira e arredores)
@@ -88,7 +89,9 @@ export async function geocodificarEndereco(texto) {
 }
 
 // ---------------------------------------------------------------- pontos conhecidos (mais certos que a busca pela rua)
-const PATIO = { lat: -22.57085, lon: -47.40792 }; // Pátio Limeira Shopping (OpenStreetMap)
+// Pátio Limeira Shopping: a ENTRADA (R. Carlos Gomes), não o meio do prédio. Conferido com o Google Maps
+// em 18/12: dá 3,7 km da casa do Gabriel e 3,8 km da casa da Amanda (Google: 3,7 e 3,9).
+const PATIO = { lat: -22.56925, lon: -47.40952 };
 const norm = (s) =>
   String(s || '')
     .normalize('NFD')
@@ -116,6 +119,7 @@ export async function corrigirCoordenadas(lista) {
   let n = 0;
   for (const it of lista) {
     const d = it.data;
+    if (d.coord_manual) continue; // a gente colou do Google: é o certo
     const c = pontoConhecido(d);
     if (!c) {
       // Lugar antigo achado só pela rua (antes da v1.9.3): procura de novo uma vez e marca se é aproximado
@@ -170,7 +174,7 @@ export async function completarCoordenadas(lista) {
 }
 
 // ---------------------------------------------------------------- tempo de carro
-const chaveTempo = (pid, p, d) => `pp-rota-${pid}-${p.lat.toFixed(4)},${p.lon.toFixed(4)}-${Number(d.lat).toFixed(4)},${Number(d.lon).toFixed(4)}`;
+const chaveTempo = (pid, p, d) => `pp-rota2-${pid}-${p.lat.toFixed(4)},${p.lon.toFixed(4)}-${Number(d.lat).toFixed(4)},${Number(d.lon).toFixed(4)}`;
 
 function distanciaReta(a, b) {
   const R = 6371;
@@ -181,7 +185,29 @@ function distanciaReta(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-/** { casa: { min, km }, fca: { min, km } } de carro até o lugar. */
+/**
+ * O servidor grátis (OSRM) não conta semáforo, trânsito, sair da garagem nem estacionar.
+ * Calibrado com o Google Maps em 18/12 (de carro, "sair agora"):
+ *   Gabriel → Pátio: OSRM 5,8 min → Google 9 · Amanda → Pátio: 6,0 → 11 · Amanda → Horto: 16,9 → 20
+ * Regra: tempo do OSRM + folga que cresce com a distância até 4 min (fica a ±1–2 min do Google).
+ */
+function minutosReais(seg, metros) {
+  const km = metros / 1000;
+  return Math.max(1, Math.round(seg / 60 + Math.min(4, 1 + km)));
+}
+
+/** Lê "-22.5524, -47.4323" (ou um link do Google Maps com @lat,lon) e devolve { lat, lon } em Limeira. */
+export function lerCoordenadas(texto) {
+  const m = String(texto || '')
+    .replace(/\s+/g, ' ')
+    .match(/(-?\d{1,2}[.,]\d{3,})\s*[,; ]\s*(-?\d{1,3}[.,]\d{3,})/);
+  if (!m) return null;
+  const lat = Number(m[1].replace(',', '.'));
+  const lon = Number(m[2].replace(',', '.'));
+  return dentro(lat, lon) ? { lat, lon } : null;
+}
+
+/** { gabriel: { min, km }, amanda: { min, km } } de carro até o lugar. */
 export async function temposAte(d) {
   const ps = pontos();
   const r = {};
@@ -201,8 +227,7 @@ export async function temposAte(d) {
         const seg = j.durations?.[i]?.[0];
         const m = j.distances?.[i]?.[0];
         if (seg == null) return;
-        // O servidor grátis não conta trânsito nem semáforo: soma uma folguinha
-        const v = { min: Math.max(1, Math.round((seg * 1.25) / 60)), km: m / 1000 };
+        const v = { min: minutosReais(seg, m), km: m / 1000 };
         r[pid] = v;
         localStorage.setItem(chaveTempo(pid, p, d), JSON.stringify(v));
       });
@@ -212,7 +237,7 @@ export async function temposAte(d) {
     for (const [pid, p] of faltam) {
       if (r[pid]) continue;
       const km = distanciaReta(p, d) * 1.35;
-      r[pid] = { min: Math.max(1, Math.round((km / 28) * 60)), km, estimado: true };
+      r[pid] = { min: minutosReais((km / 35) * 3600, km * 1000), km, estimado: true };
     }
   }
   return r;
@@ -229,7 +254,7 @@ export async function preencherTempos(raiz, it) {
   const box = raiz.querySelector(`[data-tempos="${it.id}"]`);
   if (!box) return;
   let d = (db.item(it.id) || it).data;
-  const certo = pontoConhecido(d);
+  const certo = d.coord_manual ? null : pontoConhecido(d);
   if (certo && (d.lat == null || d.lon == null || distM(certo, { lat: Number(d.lat), lon: Number(d.lon) }) > 120)) {
     d = { ...d, ...certo, coord_aprox: false };
     db.atualizar(it.id, { ...certo, coord_aprox: false }, { semEvento: true }).catch(() => {});
@@ -258,7 +283,10 @@ export async function preencherTempos(raiz, it) {
       return `<div class="tempo"><span class="tempo-e">${PONTOS[pid].emoji}</span><span class="tempo-de">${rotuloPonto(pid)}</span><strong>${v.estimado || d.coord_aprox ? '≈ ' : ''}${v.min} min</strong><small>${fmtKm(v.km)} de carro</small></div>`;
     })
     .join('') +
-    (d.coord_aprox ? '<p class="tempo-aviso">≈ Achei só a rua, não o número exato: o tempo pode variar um pouco.</p>' : '');
+    (d.coord_aprox
+      ? '<p class="tempo-aviso">≈ Achei só a rua, não o número exato. <button type="button" class="link-acertar" data-acertar>📍 Acertar a localização</button></p>'
+      : '');
+  box.querySelector('[data-acertar]')?.addEventListener('click', () => abrirAcertar(it, () => preencherTempos(raiz, it)));
 }
 
 // ---------------------------------------------------------------- carinha do lugar
@@ -299,3 +327,24 @@ document.addEventListener(
   },
   true
 );
+
+/** Colar a localização exata do Google Maps num lugar que ficou aproximado. */
+export function abrirAcertar(it, depois) {
+  abrirSheet({
+    titulo: '📍 Localização exata',
+    classe: 'sheet-pequeno',
+    html: `<p class="texto-2">No Google Maps, segure o dedo em cima do lugar (no computador: botão direito). Aparecem os números, tipo <b>-22.5524, -47.4323</b>. Copie e cole aqui:</p>
+      <form class="ponto-form" data-acertar-form><input type="text" name="c" inputmode="text" placeholder="-22.5524, -47.4323" autocomplete="off"><button type="submit" class="btn btn-primario">Salvar</button></form>`,
+    aoAbrir: (sheet, fechar) => {
+      sheet.querySelector('[data-acertar-form]').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const c = lerCoordenadas(e.target.elements.c.value);
+        if (!c) return toast('Não reconheci esses números (precisa ser um lugar de Limeira)', 'erro');
+        await db.atualizar(it.id, { lat: c.lat, lon: c.lon, coord_aprox: false, coord_manual: true }, { semEvento: true });
+        toast('Localização acertada 📍');
+        fechar();
+        depois?.();
+      });
+    },
+  });
+}
