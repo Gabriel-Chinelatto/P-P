@@ -8,7 +8,7 @@ import { IDEIAS_HOBBIES } from '../dados.js';
 import { LIMEIRA } from '../limeira.js';
 import { cartaoCinema, abrirCinema } from '../cinema.js';
 import { abrirChatXuxu } from '../xuxu.js';
-import { pontos, completarCoordenadas, blocoTempos, preencherTempos, imgLogo } from '../lugares-extra.js';
+import { pontos, completarCoordenadas, corrigirCoordenadas, blocoTempos, preencherTempos, imgLogo } from '../lugares-extra.js';
 
 const PESSOAS = ['gabriel', 'amanda'];
 const opcaoDe = (lista, v) => lista.find((o) => String(o.v) === String(v));
@@ -723,6 +723,7 @@ async function desenharMapa(container, lista, ctx, { detalhe }) {
     L.marker([p.lat, p.lon], { icon: pinoPonto(L, p), zIndexOffset: -100, interactive: false }).addTo(mapa);
   }
   // Lugares sem pino: procura o endereço (aos poucos) e vai colocando no mapa
+  corrigirCoordenadas(comPino); // pinos antigos no lugar errado (ex.: meio da rua em vez do shopping)
   if (semPino.length) {
     const aviso = container.querySelector('[data-sem-pino]');
     completarCoordenadas(semPino).then((achados) => {

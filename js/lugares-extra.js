@@ -6,6 +6,7 @@
 
 import { db } from './db.js';
 import { esc } from './util.js';
+import { LIMEIRA } from './limeira.js';
 
 
 const CAIXA = [-47.52, -22.7, -47.25, -22.42]; // oeste, sul, leste, norte (Limeira e arredores)
@@ -48,7 +49,8 @@ async function photon(q) {
   const [lon, lat] = f.geometry.coordinates;
   const p = f.properties || {};
   const rua = [p.street || p.name, p.housenumber].filter(Boolean).join(', ');
-  return { lat, lon, endereco: [rua, p.district || p.locality, p.city].filter(Boolean).join(' - ') };
+  // Sem o número exato da casa, o ponto é o meio da rua: fica marcado como aproximado
+  return { lat, lon, aprox: !p.housenumber, endereco: [rua, p.district || p.locality, p.city].filter(Boolean).join(' - ') };
 }
 
 async function nominatim(params) {
@@ -56,7 +58,7 @@ async function nominatim(params) {
   const j = await (await fetch(url, { headers: { 'Accept-Language': 'pt-BR' } })).json();
   const r = j?.[0];
   if (!r) return null;
-  return { lat: Number(r.lat), lon: Number(r.lon), endereco: r.display_name.split(', ').slice(0, 3).join(', ') };
+  return { lat: Number(r.lat), lon: Number(r.lon), aprox: !r.address?.house_number && !/^\d/.test(r.display_name), endereco: r.display_name.split(', ').slice(0, 3).join(', ') };
 }
 
 /** "Rua X, 123 (Pátio - Centro, Limeira - SP" → { rua: 'Rua X', numero: '123' } */
@@ -85,14 +87,66 @@ export async function geocodificarEndereco(texto) {
   }
 }
 
-/** Coordenadas de um lugar salvo sem pino: pelo endereço e, se não der, pelo nome. */
+// ---------------------------------------------------------------- pontos conhecidos (mais certos que a busca pela rua)
+const PATIO = { lat: -22.57085, lon: -47.40792 }; // Pátio Limeira Shopping (OpenStreetMap)
+const norm = (s) =>
+  String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+let porNome = null;
+
+/** Lugar que a gente já sabe onde fica: dentro do Pátio, ou na lista de Limeira com coordenada. */
+export function pontoConhecido(d) {
+  const txt = `${d.nome || ''} ${d.endereco || ''}`;
+  if (/p[aá]tio/i.test(txt) || /carlos gomes,?\s*1321/i.test(txt) || /tiradentes,?\s*1240/i.test(txt)) return { ...PATIO };
+  if (!porNome) {
+    porNome = new Map();
+    for (const l of LIMEIRA) if (l.la != null && l.lo != null) porNome.set(norm(l.n), { lat: l.la, lon: l.lo });
+  }
+  return porNome.get(norm(d.nome)) || null;
+}
+
+const distM = (a, b) => distanciaReta(a, b) * 1000;
+
+/** Acerta os lugares salvos que ficaram longe do ponto conhecido (ex.: no meio da rua em vez do shopping). */
+export async function corrigirCoordenadas(lista) {
+  let n = 0;
+  for (const it of lista) {
+    const d = it.data;
+    const c = pontoConhecido(d);
+    if (!c) {
+      // Lugar antigo achado só pela rua (antes da v1.9.3): procura de novo uma vez e marca se é aproximado
+      if (d.lat != null && d.coord_aprox === undefined && !tentados.has(it.id)) {
+        tentados.add(it.id);
+        const g = await geocodificarLugar(d).catch(() => null);
+        await db.atualizar(it.id, g ? { lat: g.lat, lon: g.lon, coord_aprox: !!g.aprox } : { coord_aprox: true }, { semEvento: true }).catch(() => {});
+        n++;
+        await new Promise((ok) => setTimeout(ok, 600));
+      }
+      continue;
+    }
+    const longe = d.lat == null || d.lon == null || distM(c, { lat: Number(d.lat), lon: Number(d.lon) }) > 120;
+    if (!longe) continue;
+    await db.atualizar(it.id, { lat: c.lat, lon: c.lon, coord_aprox: false }, { semEvento: true }).catch(() => {});
+    n++;
+  }
+  return n;
+}
+
+/** Coordenadas de um lugar salvo sem pino: ponto conhecido, endereço e, se não der, pelo nome. */
 export async function geocodificarLugar(d) {
+  const c = pontoConhecido(d);
+  if (c) return c;
   if (d.endereco) {
     const r = await geocodificarEndereco(d.endereco);
     if (r) return r;
   }
   try {
-    return await photon(`${d.nome} Limeira`);
+    const r = await photon(`${d.nome} Limeira`);
+    return r ? { ...r, aprox: true } : null;
   } catch {
     return null;
   }
@@ -111,7 +165,7 @@ export async function completarCoordenadas(lista) {
     if (r) achados.push([it.id, r]);
     await new Promise((ok) => setTimeout(ok, 600)); // gentileza com os servidores grátis
   }
-  for (const [id, r] of achados) await db.atualizar(id, { lat: r.lat, lon: r.lon }, { semEvento: true }).catch(() => {});
+  for (const [id, r] of achados) await db.atualizar(id, { lat: r.lat, lon: r.lon, coord_aprox: !!r.aprox }, { semEvento: true }).catch(() => {});
   return achados.length;
 }
 
@@ -175,11 +229,16 @@ export async function preencherTempos(raiz, it) {
   const box = raiz.querySelector(`[data-tempos="${it.id}"]`);
   if (!box) return;
   let d = (db.item(it.id) || it).data;
+  const certo = pontoConhecido(d);
+  if (certo && (d.lat == null || d.lon == null || distM(certo, { lat: Number(d.lat), lon: Number(d.lon) }) > 120)) {
+    d = { ...d, ...certo, coord_aprox: false };
+    db.atualizar(it.id, { ...certo, coord_aprox: false }, { semEvento: true }).catch(() => {});
+  }
   if (d.lat == null || d.lon == null) {
     const g = await geocodificarLugar(d).catch(() => null);
     if (g) {
-      d = { ...d, lat: g.lat, lon: g.lon };
-      db.atualizar(it.id, { lat: g.lat, lon: g.lon }, { semEvento: true }).catch(() => {});
+      d = { ...d, lat: g.lat, lon: g.lon, coord_aprox: !!g.aprox };
+      db.atualizar(it.id, { lat: g.lat, lon: g.lon, coord_aprox: !!g.aprox }, { semEvento: true }).catch(() => {});
     }
   }
   if (d.lat == null || d.lon == null) {
@@ -196,9 +255,10 @@ export async function preencherTempos(raiz, it) {
   box.innerHTML = Object.keys(ps)
     .map((pid) => {
       const v = t[pid];
-      return `<div class="tempo"><span class="tempo-e">${PONTOS[pid].emoji}</span><span class="tempo-de">${rotuloPonto(pid)}</span><strong>${v.estimado ? '≈ ' : ''}${v.min} min</strong><small>${fmtKm(v.km)} de carro</small></div>`;
+      return `<div class="tempo"><span class="tempo-e">${PONTOS[pid].emoji}</span><span class="tempo-de">${rotuloPonto(pid)}</span><strong>${v.estimado || d.coord_aprox ? '≈ ' : ''}${v.min} min</strong><small>${fmtKm(v.km)} de carro</small></div>`;
     })
-    .join('');
+    .join('') +
+    (d.coord_aprox ? '<p class="tempo-aviso">≈ Achei só a rua, não o número exato: o tempo pode variar um pouco.</p>' : '');
 }
 
 // ---------------------------------------------------------------- carinha do lugar

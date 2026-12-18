@@ -1436,3 +1436,4 @@ textarea.trocou::placeholder { animation: ideia-troca 0.4s ease; }
 .btn-foto-lugar strong { display: block; color: var(--primary-ink); font-size: 16px; }
 .btn-foto-lugar small { display: block; color: var(--text-2); font-size: 13px; line-height: 1.35; margin-top: 2px; }
 .btn-foto-lugar.enviando { opacity: 0.6; pointer-events: none; }
+.tempo-aviso { margin: 2px 4px 0; font-size: 13px; color: var(--text-2); line-height: 1.35; }
