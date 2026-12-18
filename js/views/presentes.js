@@ -3,7 +3,7 @@
 
 import { db } from '../db.js';
 import { esc, fmtDinheiro } from '../util.js';
-import { icone, abrirFormulario, abrirSheet, toast, comCarregando, vibrar } from '../ui.js';
+import { icone, abrirFormulario, abrirSheet, toast, comCarregando, vibrar, imgFoto } from '../ui.js';
 import { chamarXuxu, mdXuxu } from '../xuxu.js';
 import { cabecalho, vazio, botaoAdd, chip } from '../colecao.js';
 import { nomeModulo } from '../nomes.js';
@@ -20,7 +20,7 @@ function campos() {
     { nome: 'nome', tipo: 'texto', rotulo: 'O que você gostaria de ganhar', obrigatorio: true, max: 100 },
     { nome: 'prioridade', tipo: 'escolha', rotulo: 'Vontade', opcoes: PRIORIDADE },
     { nome: 'preco', tipo: 'numero', rotulo: 'Preço aproximado', dica: 'opcional' },
-    { nome: 'link', tipo: 'link', rotulo: 'Link', dica: 'opcional', placeholder: 'https://' },
+    { nome: 'fotos', tipo: 'fotos', rotulo: 'Foto', dica: 'opcional: um print ou foto do que você quer' },
     { nome: 'detalhes', tipo: 'texto', rotulo: 'Tamanho, cor, modelo', dica: 'opcional', max: 120 },
     { nome: 'ganhei', tipo: 'interruptor', rotulo: 'Já ganhei 🎁' },
   ];
@@ -30,7 +30,7 @@ function cartao(it, { dono, reservado }) {
   const d = it.data;
   const pr = PRIORIDADE.find((p) => p.v === d.prioridade);
   return `<article class="card item-card presente ${d.ganhei ? 'feito' : ''} ${reservado ? 'reservado' : ''}" data-presente="${it.id}" role="button" tabindex="0">
-    <div class="thumb thumb-emoji tipo-presente">${d.ganhei ? '🎉' : '🎁'}</div>
+    ${d.fotos?.[0] ? `<div class="thumb">${imgFoto(d.fotos[0])}</div>` : `<div class="thumb thumb-emoji tipo-presente">${d.ganhei ? '🎉' : '🎁'}</div>`}
     <div class="item-corpo">
       <h3 class="item-titulo">${esc(d.nome)}</h3>
       <div class="item-meta">
@@ -81,7 +81,7 @@ export function presentes(el, ctx) {
       presentes(el, ctx);
       return;
     }
-    if (e.target.closest('[data-link]')) return;
+    if (e.target.closest('[data-link], img[data-ampliar]')) return;
     if (e.target.closest('[data-acao="ideias-xuxu"]')) return ideiasXuxu(p);
     if (e.target.closest('[data-acao="novo"]')) {
       abrirFormulario({
@@ -116,7 +116,9 @@ export function presentes(el, ctx) {
       const it = db.item(card.dataset.presente);
       if (!it) return;
       if (it.data.dono !== ctx.eu.slug) {
-        if (it.data.link) window.open(it.data.link, '_blank', 'noopener');
+        const foto = card.querySelector('img[data-ampliar]');
+        if (foto?.src) foto.click();
+        else if (it.data.link) window.open(it.data.link, '_blank', 'noopener');
         else toast(it.data.detalhes || 'Toque no 🤫 para reservar');
         return;
       }

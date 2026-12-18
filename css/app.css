@@ -1414,10 +1414,10 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, 
 .pin2-fomos { --pin: #22a06b; }
 .pin2-ref { --pin: #1f2937; }
 .pin2-ref .pin2-bolha { background: #1f2937; font-size: 21px; }
-.pin2-casa { --pin: #7c3aed; }
-.pin2-casa .pin2-bolha { background: #7c3aed; }
-.pin2-fca { --pin: #b91c1c; }
-.pin2-fca .pin2-bolha { background: #b91c1c; }
+.pin2-gabriel { --pin: #7c3aed; }
+.pin2-gabriel .pin2-bolha { background: #7c3aed; }
+.pin2-amanda { --pin: #db2777; }
+.pin2-amanda .pin2-bolha { background: #db2777; }
 .pin2-nome { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 700; color: #3b1f2b; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
 .pin2-ref .pin2-nome, .mapa-perto .pin2-nome { opacity: 1; }
 .mapa-escuro .pin2-nome { color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000; }
@@ -1427,6 +1427,3 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, 
 .btn-ideia-motivo { display: inline-flex; align-items: center; gap: 4px; margin: -2px 0 10px; padding: 4px 2px; font-size: 13.5px; font-weight: 650; color: var(--primary-ink); }
 textarea.trocou::placeholder { animation: ideia-troca 0.4s ease; }
 @keyframes ideia-troca { from { opacity: 0; } to { opacity: 1; } }
-/* sem linhas finas entre os pedaços do mapa */
-.mapa .leaflet-tile{outline:1px solid transparent;will-change:transform}
-.mapa .leaflet-tile-container img{width:256.6px!important;height:256.6px!important}

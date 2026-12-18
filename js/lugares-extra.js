@@ -1,109 +1,41 @@
-// Lugares: pontos de referência (nossa casa e a FCA), coordenadas que faltam,
+// Lugares: pontos de referência (casa do Gabriel e casa da Amanda), coordenadas que faltam,
 // tempo de carro até cada lugar e a "carinha" do lugar (foto, logo ou emoji).
 //
-// Privacidade: o endereço da casa NÃO fica no código (o repositório é público).
-// Ele fica só no banco do casal (casal.dados.pontos), que só nós dois lemos.
+// Privacidade: os endereços das casas NÃO ficam no código (o repositório é público).
+// Ficam só no banco do casal (casal.dados.pontos), que só nós dois lemos.
 
 import { db } from './db.js';
 import { esc } from './util.js';
-import { icone, abrirSheet, toast, comCarregando } from './ui.js';
+
 
 const CAIXA = [-47.52, -22.7, -47.25, -22.42]; // oeste, sul, leste, norte (Limeira e arredores)
 const dentro = (lat, lon) => lon > CAIXA[0] && lon < CAIXA[2] && lat > CAIXA[1] && lat < CAIXA[3];
 
 // ---------------------------------------------------------------- pontos de referência
+// A casa do Gabriel e a casa da Amanda (do lado da FCA). Os endereços ficam só no banco
+// (casal.dados.pontos.gabriel / .amanda), colocados uma vez pelo SQL Editor.
 export const PONTOS = {
-  casa: { id: 'casa', nome: 'Casa', emoji: '🏠', de: 'De casa' },
-  fca: { id: 'fca', nome: 'FCA Unicamp', emoji: '🎓', de: 'Da FCA' },
+  gabriel: { id: 'gabriel', nome: 'Casa do Gabriel', emoji: '🏠' },
+  amanda: { id: 'amanda', nome: 'Casa da Amanda', emoji: '🏡' },
 };
-// FCA (Rua Pedro Zaccaria, 1300): ponto aproximado; dá pra acertar no app com "Estou aqui agora"
-const PADRAO = { fca: { lat: -22.5571, lon: -47.4277, endereco: 'Rua Pedro Zaccaria, 1300 - Jardim Santa Luiza, Limeira' } };
 
-/** Pontos salvos (casa, fca), já com o padrão da FCA. */
+/** "Da minha casa" pra quem é o dono; "Da casa da Amanda" pro outro. */
+export function rotuloPonto(id) {
+  if (db.eu?.slug === id) return 'Da minha casa';
+  return id === 'amanda' ? 'Da casa da Amanda' : 'Da casa do Gabriel';
+}
+
+/** Pontos salvos no banco (só os que têm coordenada). A casa de quem está usando vem primeiro. */
 export function pontos() {
   const salvos = db.casal?.dados?.pontos || {};
+  const ids = Object.keys(PONTOS).sort((a, b) => (b === db.eu?.slug) - (a === db.eu?.slug));
   const r = {};
-  for (const id of Object.keys(PONTOS)) {
-    const p = salvos[id] || PADRAO[id];
+  for (const id of ids) {
+    const p = salvos[id];
     if (p?.lat != null && p?.lon != null) r[id] = { ...PONTOS[id], ...p };
   }
   return r;
 }
-
-async function salvarPonto(id, dados) {
-  const atuais = { ...(db.casal?.dados?.pontos || {}) };
-  atuais[id] = { lat: Number(dados.lat.toFixed(6)), lon: Number(dados.lon.toFixed(6)), endereco: dados.endereco || '' };
-  await db.salvarDadosCasal({ pontos: atuais });
-  limparTemposDe(id);
-}
-
-/** Painel para marcar a casa ou a FCA: por endereço ou "estou aqui agora". */
-export function abrirEditarPonto(id, aoSalvar) {
-  const info = PONTOS[id];
-  const atual = pontos()[id];
-  abrirSheet({
-    titulo: `${info.emoji} ${esc(info.nome)}`,
-    classe: 'sheet-pequeno sheet-ponto',
-    html: `<p class="texto-2">${id === 'casa' ? 'Com a nossa casa no mapa, cada lugar mostra quanto tempo leva daqui até lá.' : 'Com a FCA no mapa, cada lugar mostra quanto tempo leva saindo da faculdade.'}</p>
-      ${atual?.endereco ? `<p class="ponto-atual">${icone('local', 15)} Agora: ${esc(atual.endereco)}</p>` : ''}
-      <button type="button" class="btn btn-primario btn-bloco" data-aqui>📍 Estou ${id === 'casa' ? 'em casa' : 'na FCA'} agora</button>
-      <p class="ponto-ou">ou pelo endereço</p>
-      <form class="ponto-form" data-ponto-form>
-        <input type="text" name="endereco" placeholder="Rua, número e bairro" autocomplete="off" value="${esc(id === 'casa' ? '' : atual?.endereco || '')}">
-        <button type="submit" class="btn btn-suave">${icone('busca', 18)}<span>Procurar</span></button>
-      </form>
-      <div data-achou></div>`,
-    aoAbrir: (sheet, fechar) => {
-      const achou = sheet.querySelector('[data-achou]');
-      const confirmarLocal = (r) => {
-        achou.innerHTML = `<div class="ponto-achou"><span>${icone('local', 16)}</span><span>${esc(r.endereco)}</span></div><button type="button" class="btn btn-primario btn-bloco" data-salvar-ponto>Salvar ${esc(info.nome.toLowerCase() === 'casa' ? 'nossa casa' : info.nome)} aqui</button>`;
-        achou.querySelector('[data-salvar-ponto]').onclick = (e) =>
-          comCarregando(e.currentTarget, async () => {
-            await salvarPonto(id, r);
-            toast(`${info.emoji} ${info.nome} marcada no mapa`);
-            fechar();
-            aoSalvar?.();
-          });
-      };
-      sheet.querySelector('[data-aqui]').addEventListener('click', (e) => {
-        const b = e.currentTarget;
-        if (!navigator.geolocation) return toast('Esse celular não deixou pegar a localização', 'erro');
-        comCarregando(b, () =>
-          new Promise((ok) => {
-            navigator.geolocation.getCurrentPosition(
-              (pos) => {
-                const { latitude: lat, longitude: lon } = pos.coords;
-                if (!dentro(lat, lon)) toast('Parece que você não tá em Limeira agora 🤔', 'erro');
-                else confirmarLocal({ lat, lon, endereco: `Onde eu estava em ${new Date().toLocaleDateString('pt-BR')} (GPS)` });
-                ok();
-              },
-              () => {
-                toast('Não consegui a localização. Libera em Ajustes do iPhone → Privacidade → Localização → Safari.', 'erro');
-                ok();
-              },
-              { enableHighAccuracy: true, timeout: 15000 }
-            );
-          })
-        );
-      });
-      sheet.querySelector('[data-ponto-form]').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const t = e.target.elements.endereco.value.trim();
-        if (t.length < 5) return toast('Escreve a rua e o número', 'erro');
-        e.target.elements.endereco.blur();
-        comCarregando(e.target.querySelector('button'), async () => {
-          const r = await geocodificarEndereco(t);
-          if (!r) {
-            achou.innerHTML = '<p class="texto-2 pequeno">Não achei esse endereço 😕 Tenta escrever diferente, ou usa o "estou aqui agora".</p>';
-            return;
-          }
-          confirmarLocal(r);
-        });
-      });
-    },
-  });
-}
-
 // ---------------------------------------------------------------- achar coordenadas
 async function photon(q) {
   const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=3&lat=-22.5647&lon=-47.4017&bbox=${CAIXA.join(',')}`;
@@ -186,10 +118,6 @@ export async function completarCoordenadas(lista) {
 // ---------------------------------------------------------------- tempo de carro
 const chaveTempo = (pid, p, d) => `pp-rota-${pid}-${p.lat.toFixed(4)},${p.lon.toFixed(4)}-${Number(d.lat).toFixed(4)},${Number(d.lon).toFixed(4)}`;
 
-function limparTemposDe(pid) {
-  for (const k of Object.keys(localStorage)) if (k.startsWith(`pp-rota-${pid}-`)) localStorage.removeItem(k);
-}
-
 function distanciaReta(a, b) {
   const R = 6371;
   const rad = (x) => (x * Math.PI) / 180;
@@ -243,7 +171,7 @@ export function blocoTempos(it) {
   return `<div class="tempos" data-tempos="${esc(it.id)}"><div class="tempo carregando"><span class="tempo-e">🚗</span><span>Calculando o caminho…</span></div></div>`;
 }
 
-export async function preencherTempos(raiz, it, { aoMarcar } = {}) {
+export async function preencherTempos(raiz, it) {
   const box = raiz.querySelector(`[data-tempos="${it.id}"]`);
   if (!box) return;
   let d = (db.item(it.id) || it).data;
@@ -259,19 +187,18 @@ export async function preencherTempos(raiz, it, { aoMarcar } = {}) {
     return;
   }
   const ps = pontos();
+  if (!Object.keys(ps).length) {
+    box.remove();
+    return;
+  }
   const t = await temposAte(d);
   if (!box.isConnected) return;
-  const linhas = Object.keys(PONTOS).map((pid) => {
-    const info = PONTOS[pid];
-    if (!ps[pid]) return `<button type="button" class="tempo tempo-marcar" data-marcar-ponto="${pid}"><span class="tempo-e">${info.emoji}</span><span>Marcar ${pid === 'casa' ? 'nossa casa' : info.nome} pra ver o tempo</span>${icone('seta', 16)}</button>`;
-    const v = t[pid];
-    return `<div class="tempo"><span class="tempo-e">${info.emoji}</span><span class="tempo-de">${info.de}</span><strong>${v.estimado ? '≈ ' : ''}${v.min} min</strong><small>${fmtKm(v.km)} de carro</small></div>`;
-  });
-  box.innerHTML = linhas.join('');
-  box.onclick = (e) => {
-    const b = e.target.closest('[data-marcar-ponto]');
-    if (b) abrirEditarPonto(b.dataset.marcarPonto, () => preencherTempos(raiz, it, { aoMarcar }));
-  };
+  box.innerHTML = Object.keys(ps)
+    .map((pid) => {
+      const v = t[pid];
+      return `<div class="tempo"><span class="tempo-e">${PONTOS[pid].emoji}</span><span class="tempo-de">${rotuloPonto(pid)}</span><strong>${v.estimado ? '≈ ' : ''}${v.min} min</strong><small>${fmtKm(v.km)} de carro</small></div>`;
+    })
+    .join('');
 }
 
 // ---------------------------------------------------------------- carinha do lugar

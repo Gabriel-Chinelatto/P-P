@@ -8,7 +8,7 @@ import { IDEIAS_HOBBIES } from '../dados.js';
 import { LIMEIRA } from '../limeira.js';
 import { cartaoCinema, abrirCinema } from '../cinema.js';
 import { abrirChatXuxu } from '../xuxu.js';
-import { pontos, PONTOS, abrirEditarPonto, completarCoordenadas, blocoTempos, preencherTempos, imgLogo } from '../lugares-extra.js';
+import { pontos, completarCoordenadas, blocoTempos, preencherTempos, imgLogo } from '../lugares-extra.js';
 
 const PESSOAS = ['gabriel', 'amanda'];
 const opcaoDe = (lista, v) => lista.find((o) => String(o.v) === String(v));
@@ -620,7 +620,7 @@ function pinoPonto(L, p) {
   });
 }
 
-/** Painel rápido ao tocar num lugar do mapa: tempo de casa/FCA, Waze e detalhes. */
+/** Painel rápido ao tocar num lugar do mapa: tempo da casa de cada um, Waze e detalhes. */
 function abrirComoChegar(it, detalhe) {
   const d = it.data;
   abrirSheet({
@@ -669,20 +669,9 @@ async function desenharMapa(container, lista, ctx, { detalhe }) {
   const comPino = lista.filter((it) => it.data.lat != null && it.data.lon != null);
   const semPino = lista.filter((it) => it.data.lat == null || it.data.lon == null);
   const ps = pontos();
-  const chipPonto = (id) => {
-    const info = PONTOS[id];
-    return ps[id]
-      ? `<button type="button" class="ponto-chip" data-ponto="${id}">${info.emoji} ${esc(info.nome)} ${icone('editar', 13)}</button>`
-      : `<button type="button" class="ponto-chip ponto-falta" data-ponto="${id}">${info.emoji} Marcar ${id === 'casa' ? 'nossa casa' : esc(info.nome)}</button>`;
-  };
   container.innerHTML = `<div class="mapa-caixa">
-    <div class="pontos-barra">${chipPonto('casa')}${chipPonto('fca')}</div>
     <div class="mapa ${document.documentElement.dataset.theme === 'dark' ? 'mapa-escuro' : ''}" data-mapa><p class="mapa-carregando">Abrindo o mapa de Limeira…</p></div>
     <p class="mapa-legenda"><span><i class="leg leg-quero"></i>Quero ir</span><span><i class="leg leg-fomos"></i>Fomos</span>${semPino.length ? `<span class="texto-2" data-sem-pino>📍 Achando ${semPino.length} no mapa…</span>` : ''}</p></div>`;
-  container.querySelector('.pontos-barra').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-ponto]');
-    if (b) abrirEditarPonto(b.dataset.ponto, () => desenharMapa(container, db.lista('lugar').filter((x) => lista.some((y) => y.id === x.id)), ctx, { detalhe }));
-  });
   let L;
   try {
     L = await carregarLeaflet();
@@ -731,9 +720,7 @@ async function desenharMapa(container, lista, ctx, { detalhe }) {
   };
   comPino.forEach(marcar);
   for (const p of Object.values(ps)) {
-    L.marker([p.lat, p.lon], { icon: pinoPonto(L, p), zIndexOffset: -100 })
-      .addTo(mapa)
-      .on('click', () => abrirEditarPonto(p.id, () => desenharMapa(container, lista, ctx, { detalhe })));
+    L.marker([p.lat, p.lon], { icon: pinoPonto(L, p), zIndexOffset: -100, interactive: false }).addTo(mapa);
   }
   // Lugares sem pino: procura o endereço (aos poucos) e vai colocando no mapa
   if (semPino.length) {
