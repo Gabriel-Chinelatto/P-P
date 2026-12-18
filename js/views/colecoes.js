@@ -2,12 +2,13 @@
 
 import { db } from '../db.js';
 import { esc, fmtData, hojeISO, dataLocal, MESES, fmtDinheiro, normalizar } from '../util.js';
-import { icone, avatar, estrelas, abrirSheet, toast, celebrar, abrirFormulario, vibrar, confirmar } from '../ui.js';
+import { icone, avatar, estrelas, abrirSheet, toast, celebrar, abrirFormulario, vibrar, confirmar, hidratarFotos } from '../ui.js';
 import { criarColecao, chip, thumb, linhaDetalhe, blocoTexto } from '../colecao.js';
 import { IDEIAS_HOBBIES } from '../dados.js';
 import { LIMEIRA } from '../limeira.js';
 import { cartaoCinema, abrirCinema } from '../cinema.js';
 import { abrirChatXuxu } from '../xuxu.js';
+import { pontos, PONTOS, abrirEditarPonto, completarCoordenadas, blocoTempos, preencherTempos, imgLogo } from '../lugares-extra.js';
 
 const PESSOAS = ['gabriel', 'amanda'];
 const opcaoDe = (lista, v) => lista.find((o) => String(o.v) === String(v));
@@ -63,6 +64,16 @@ const REPETIR = [
   { v: 'nao', l: 'Não', e: '🙅' },
 ];
 
+const TEMAS_HOBBY = { fe: '🙏 Pra viver nossa fé juntos', casa: '🏠 Em casa', fora: '🌳 Fora de casa', outro: '✨ Outros' };
+const ORDEM_TEMA = ['fe', 'casa', 'fora', 'outro'];
+// Hobbies antigos sem a marca "fe": reconhece pelo banco de ideias
+const IDEIAS_FE = new Set(IDEIAS_HOBBIES.filter((i) => i[4]).map((i) => i[0].toLowerCase()));
+function temaHobby(it) {
+  const d = it.data;
+  if (d.fe || IDEIAS_FE.has((d.nome || '').toLowerCase())) return 'fe';
+  return d.onde === 'casa' || d.onde === 'fora' ? d.onde : 'outro';
+}
+
 export const hobbies = criarColecao({
   kind: 'hobby',
   modulo: 'hobbies',
@@ -71,14 +82,14 @@ export const hobbies = criarColecao({
   sub: (t) => (t.length ? `${t.length} ${t.length === 1 ? 'hobby' : 'hobbies'} · ${t.filter((i) => i.data.status === 'feito').length} já experimentados` : 'O que a gente quer viver junto'),
   tituloDe: (it) => it.data.nome,
   emojiDe: (it) => it.data.emoji || opcaoDe(STATUS_HOBBY, it.data.status)?.e || '✨',
-  padrao: () => ({ status: 'quero', de: 'nosso', onde: 'casa', custo: 1 }),
+  padrao: () => ({ status: 'quero', onde: 'casa', custo: 1, fe: false }),
   campos: () => [
     { nome: 'nome', tipo: 'texto', rotulo: 'Hobby', placeholder: 'Ex.: Pintura em tela', obrigatorio: true, max: 80 },
     { nome: 'emoji', tipo: 'texto', rotulo: 'Emoji', dica: 'opcional', placeholder: '🎨', max: 8 },
-    { nome: 'de', tipo: 'escolha', rotulo: 'De quem é', opcoes: deQuem() },
     { nome: 'status', tipo: 'escolha', rotulo: 'Status', opcoes: STATUS_HOBBY, grade: true },
     { nome: 'custo', tipo: 'escolha', rotulo: 'Custo', opcoes: CUSTOS },
     { nome: 'onde', tipo: 'escolha', rotulo: 'Onde', opcoes: ONDE },
+    { nome: 'fe', tipo: 'interruptor', rotulo: 'Pra viver nossa fé juntos 🙏', dica: 'fica no grupo da fé' },
     { nome: 'notas', tipo: 'area', rotulo: 'Notas', placeholder: 'Materiais, links, onde fazer…', linhas: 3 },
     { nome: 'avaliacao', tipo: 'notas', rotulo: 'Avaliação de cada um', pessoas: PESSOAS, mostrarSe: (v) => v.status === 'feito' || v.status === 'pausado' || v.status === 'fazendo' },
     { nome: 'repetir', tipo: 'escolha', rotulo: 'Vamos repetir?', opcoes: REPETIR, nulo: true, mostrarSe: (v) => v.status === 'feito' },
@@ -88,22 +99,29 @@ export const hobbies = criarColecao({
     { v: 'todos', l: 'Todos' },
     ...STATUS_HOBBY.map((s) => ({ v: s.v, l: `${s.e} ${s.c}`, fn: (it) => it.data.status === s.v })),
   ],
+  // Divididos por tema, igual ao banco de ideias
+  agrupar: (it) => TEMAS_HOBBY[temaHobby(it)],
   ordenar: (a, b) => {
     const ordem = { fazendo: 0, quero: 1, feito: 2, pausado: 3 };
-    return (ordem[a.data.status] ?? 9) - (ordem[b.data.status] ?? 9) || (a.created_at < b.created_at ? 1 : -1);
+    return (
+      ORDEM_TEMA.indexOf(temaHobby(a)) - ORDEM_TEMA.indexOf(temaHobby(b)) ||
+      (ordem[a.data.status] ?? 9) - (ordem[b.data.status] ?? 9) ||
+      (a.created_at < b.created_at ? 1 : -1)
+    );
   },
   card: (it) => {
     const d = it.data;
     const st = opcaoDe(STATUS_HOBBY, d.status);
+    const autor = db.slugDe(it);
     return `${thumb(it, d.emoji || st?.e || '✨', `st-${d.status}`)}
       <div class="item-corpo">
         <h3 class="item-titulo">${esc(d.nome)}</h3>
         <div class="item-meta">
           ${st ? chip(`${st.e} ${st.c}`, `chip-st-${d.status}`) : ''}
-          ${chip(deQuemTexto(d.de))}
-          ${d.onde ? chip(rotuloOpcao(ONDE, d.onde)) : ''}
+          ${d.custo != null ? chip(rotuloOpcao(CUSTOS, d.custo)) : ''}
         </div>
         ${notasHTML(d.avaliacao)}
+        ${autor ? `<span class="item-autor">${avatar(autor, 'xs')}por ${esc(db.nome(autor))}</span>` : ''}
       </div>
       ${icone('seta', 18)}`;
   },
@@ -111,7 +129,7 @@ export const hobbies = criarColecao({
     const d = it.data;
     return `
       <div class="status-trocar">${STATUS_HOBBY.map((s) => `<button type="button" class="opcao ${d.status === s.v ? 'ativa' : ''}" data-acao-status="${s.v}"><span class="opcao-e">${s.e}</span><span>${s.c}</span></button>`).join('')}</div>
-      ${linhaDetalhe('De quem', deQuemTexto(d.de))}
+      ${linhaDetalhe('Tema', esc(TEMAS_HOBBY[temaHobby(it)]))}
       ${linhaDetalhe('Custo', rotuloOpcao(CUSTOS, d.custo))}
       ${linhaDetalhe('Onde', rotuloOpcao(ONDE, d.onde))}
       ${linhaDetalhe('Repetir?', rotuloOpcao(REPETIR, d.repetir))}
@@ -194,7 +212,7 @@ function abrirIdeias() {
             await db.remover(existente.id);
             toast(`Tirei ${i[0]} da lista`);
           } else {
-            await db.adicionar('hobby', { nome: i[0], emoji: i[1], onde: i[2], custo: i[3], status: 'quero', de: 'nosso', fe: Boolean(i[4]) });
+            await db.adicionar('hobby', { nome: i[0], emoji: i[1], onde: i[2], custo: i[3], status: 'quero', fe: Boolean(i[4]) });
             toast(`${i[1]} ${i[0]} tá na nossa lista`);
           }
           b.outerHTML = botao(i);
@@ -486,8 +504,6 @@ const limparInsta = (v = '') =>
     .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
     .replace(/^@/, '')
     .replace(/[/?#].*$/, '');
-const urlInstagram = (h) => `https://www.instagram.com/${encodeURIComponent(limparInsta(h))}/`;
-const urlBuscaInstagram = (nome) => `https://www.instagram.com/explore/search/keyword/?q=${encodeURIComponent(`${nome} Limeira`)}`;
 
 /** Lugar da nossa lista de Limeira → dados de um item "lugar". */
 function deSugestao(s) {
@@ -549,31 +565,17 @@ function rotas(d) {
   };
 }
 
+// Só o Waze (é o que a gente usa)
 function botoesRota(d) {
-  const r = rotas(d);
-  return `<div class="rotas">
-    <a class="rota rota-waze" href="${esc(r.waze)}" target="_blank" rel="noopener"><span class="rota-logo">W</span><span>Waze</span></a>
-    <a class="rota rota-google" href="${esc(r.google)}" target="_blank" rel="noopener"><span class="rota-logo">G</span><span>Google Maps</span></a>
-    <a class="rota rota-apple" href="${esc(r.apple)}" target="_blank" rel="noopener"><span class="rota-logo"></span><span>Mapas</span></a>
-  </div>`;
+  return `<a class="btn-waze" href="${esc(rotas(d).waze)}" target="_blank" rel="noopener"><span class="waze-logo">W</span><span>Ir com o Waze</span>${icone('seta', 18)}</a>`;
 }
 
-function botaoInstagram(d) {
-  return d.instagram
-    ? `<a class="btn btn-suave btn-bloco btn-insta" href="${esc(urlInstagram(d.instagram))}" target="_blank" rel="noopener">${icone('instagram', 18)}<span>@${esc(limparInsta(d.instagram))}</span></a>`
-    : `<a class="btn btn-suave btn-bloco btn-insta" href="${esc(urlBuscaInstagram(d.nome))}" target="_blank" rel="noopener">${icone('instagram', 18)}<span>Procurar no Instagram</span></a>`;
+/** Carinha do lugar no cartão: foto nossa, senão o logo (Instagram/site), senão o emoji do tipo. */
+function thumbLugar(it) {
+  const d = it.data;
+  if (d.fotos?.[0]) return thumb(it, '');
+  return `<div class="thumb thumb-emoji thumb-logo tipo-${esc(d.tipo)}">${imgLogo(d, emojiTipo(d.tipo), 'logo-img')}</div>`;
 }
-
-// No formulário: "Procurar no Instagram" usa o nome digitado
-document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-procurar-insta]');
-  if (!b) return;
-  const form = b.closest('form');
-  const nome = form?.elements.nome?.value.trim();
-  const insta = limparInsta(form?.elements.instagram?.value || '');
-  if (!nome && !insta) return toast('Escreve o nome do lugar primeiro', 'erro');
-  window.open(insta ? urlInstagram(insta) : urlBuscaInstagram(nome), '_blank', 'noopener');
-});
 
 // ---------- mapa (Leaflet, carregado só quando precisa)
 let leaflet = null;
@@ -596,11 +598,29 @@ function carregarLeaflet() {
   return leaflet;
 }
 
-function pino(L, emoji, classe) {
-  return L.divIcon({ className: '', html: `<span class="pino ${classe}"><span>${emoji}</span></span>`, iconSize: [40, 48], iconAnchor: [20, 46] });
+/** Pino com a carinha do lugar (foto/logo/emoji) e o nome embaixo, no estilo do Google Maps. */
+function pino(L, it, classe) {
+  const d = it.data;
+  const foto = d.fotos?.[0];
+  const dentro = foto ? `<img data-foto="${esc(foto)}" alt="">` : imgLogo(d, emojiTipo(d.tipo), '');
+  return L.divIcon({
+    className: 'pin2-caixa',
+    html: `<div class="pin2 ${classe}"><div class="pin2-bolha">${dentro}</div><span class="pin2-ponta"></span><span class="pin2-nome">${esc(d.nome)}</span></div>`,
+    iconSize: [44, 54],
+    iconAnchor: [22, 52],
+  });
 }
 
-/** Painel rápido ao tocar num lugar do mapa: como chegar + detalhes. */
+function pinoPonto(L, p) {
+  return L.divIcon({
+    className: 'pin2-caixa',
+    html: `<div class="pin2 pin2-ref pin2-${p.id}"><div class="pin2-bolha"><span>${p.emoji}</span></div><span class="pin2-ponta"></span><span class="pin2-nome">${esc(p.nome)}</span></div>`,
+    iconSize: [44, 54],
+    iconAnchor: [22, 52],
+  });
+}
+
+/** Painel rápido ao tocar num lugar do mapa: tempo de casa/FCA, Waze e detalhes. */
 function abrirComoChegar(it, detalhe) {
   const d = it.data;
   abrirSheet({
@@ -608,10 +628,11 @@ function abrirComoChegar(it, detalhe) {
     classe: 'sheet-pequeno',
     html: `${d.endereco ? `<p class="texto-2 chegar-end">${icone('local', 15)} ${esc(d.endereco)}</p>` : ''}
       <div class="item-meta chegar-meta">${d.status === 'fomos' ? chip('✅ Fomos', 'chip-ok') : chip('📌 Quero ir')}${d.preco ? chip(precoCurto(d.preco)) : ''}${d.voltaria ? chip(rotuloOpcao(VOLTARIA, d.voltaria)) : ''}</div>
-      <h3 class="grupo-titulo">Como chegar</h3>
+      ${blocoTempos(it)}
       ${botoesRota(d)}
-      <button type="button" class="btn btn-primario btn-bloco" data-ver-detalhe>Ver tudo sobre o lugar</button>`,
+      <button type="button" class="btn btn-suave btn-bloco" data-ver-detalhe>Ver tudo sobre o lugar</button>`,
     aoAbrir: (sheet, fechar) => {
+      preencherTempos(sheet, it);
       sheet.querySelector('[data-ver-detalhe]').addEventListener('click', () => {
         fechar();
         setTimeout(() => detalhe(db.item(it.id) || it), 250);
@@ -620,15 +641,48 @@ function abrirComoChegar(it, detalhe) {
   });
 }
 
+/** Lugares no mesmo endereço (ex.: dois no Pátio) ficam um do lado do outro, não um em cima do outro. */
+function espalhar(lista) {
+  const porPonto = new Map();
+  for (const it of lista) {
+    const k = `${Number(it.data.lat).toFixed(4)},${Number(it.data.lon).toFixed(4)}`;
+    if (!porPonto.has(k)) porPonto.set(k, []);
+    porPonto.get(k).push(it);
+  }
+  const r = new Map();
+  for (const grupo of porPonto.values()) {
+    grupo.forEach((it, i) => {
+      const n = grupo.length;
+      const ang = (2 * Math.PI * i) / n;
+      const raio = n > 1 ? 0.00035 : 0;
+      r.set(it.id, [Number(it.data.lat) + raio * Math.sin(ang), Number(it.data.lon) + raio * Math.cos(ang) * 1.1]);
+    });
+  }
+  return r;
+}
+
 // Um mapa por vez: ao redesenhar, o anterior é desmontado e a posição/zoom continuam onde estavam
 let mapaAtual = null;
 let vistaMapa = null;
 
 async function desenharMapa(container, lista, ctx, { detalhe }) {
   const comPino = lista.filter((it) => it.data.lat != null && it.data.lon != null);
-  const semPino = lista.length - comPino.length;
-  container.innerHTML = `<div class="mapa-caixa"><div class="mapa" data-mapa><p class="mapa-carregando">Abrindo o mapa de Limeira…</p></div>
-    <p class="mapa-legenda"><span><i class="leg leg-quero"></i>Quero ir</span><span><i class="leg leg-fomos"></i>Fomos</span>${semPino ? `<span class="texto-2">${semPino} sem endereço no mapa</span>` : ''}</p></div>`;
+  const semPino = lista.filter((it) => it.data.lat == null || it.data.lon == null);
+  const ps = pontos();
+  const chipPonto = (id) => {
+    const info = PONTOS[id];
+    return ps[id]
+      ? `<button type="button" class="ponto-chip" data-ponto="${id}">${info.emoji} ${esc(info.nome)} ${icone('editar', 13)}</button>`
+      : `<button type="button" class="ponto-chip ponto-falta" data-ponto="${id}">${info.emoji} Marcar ${id === 'casa' ? 'nossa casa' : esc(info.nome)}</button>`;
+  };
+  container.innerHTML = `<div class="mapa-caixa">
+    <div class="pontos-barra">${chipPonto('casa')}${chipPonto('fca')}</div>
+    <div class="mapa ${document.documentElement.dataset.theme === 'dark' ? 'mapa-escuro' : ''}" data-mapa><p class="mapa-carregando">Abrindo o mapa de Limeira…</p></div>
+    <p class="mapa-legenda"><span><i class="leg leg-quero"></i>Quero ir</span><span><i class="leg leg-fomos"></i>Fomos</span>${semPino.length ? `<span class="texto-2" data-sem-pino>📍 Achando ${semPino.length} no mapa…</span>` : ''}</p></div>`;
+  container.querySelector('.pontos-barra').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ponto]');
+    if (b) abrirEditarPonto(b.dataset.ponto, () => desenharMapa(container, db.lista('lugar').filter((x) => lista.some((y) => y.id === x.id)), ctx, { detalhe }));
+  });
   let L;
   try {
     L = await carregarLeaflet();
@@ -641,34 +695,78 @@ async function desenharMapa(container, lista, ctx, { detalhe }) {
   alvo.innerHTML = '';
   const escuro = document.documentElement.dataset.theme === 'dark';
   if (mapaAtual) {
-    vistaMapa = { centro: mapaAtual.getCenter(), zoom: mapaAtual.getZoom() };
-    mapaAtual.remove();
+    try {
+      mapaAtual.stop();
+      // Só guarda onde estava se a gente mexeu no mapa; senão enquadra tudo de novo
+      vistaMapa = mapaAtual._ppMexeu ? { centro: mapaAtual.getCenter(), zoom: mapaAtual.getZoom() } : null;
+      mapaAtual.off();
+      mapaAtual.remove();
+    } catch {
+      /* mapa antigo já saiu da tela */
+    }
   }
   const mapa = L.map(alvo, { zoomControl: false, attributionControl: true }).setView([CENTRO.lat, CENTRO.lon], 13);
   mapaAtual = mapa;
-  // Esri "Canvas" (grátis, sem chave): fundo limpo + nomes de ruas por cima
-  const tom = escuro ? 'Dark' : 'Light';
-  const camada = (nome) => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${tom}_Gray_${nome}/MapServer/tile/{z}/{y}/{x}`;
-  L.tileLayer(camada('Base'), { maxZoom: 19, maxNativeZoom: 16, attribution: '© Esri, OpenStreetMap' }).addTo(mapa);
-  L.tileLayer(camada('Reference'), { maxZoom: 19, maxNativeZoom: 16 }).addTo(mapa);
+  // Esri "World Street Map" (grátis, sem chave): colorido, com ruas, parques e nomes, parecido com o Google.
+  // No tema escuro, o mesmo mapa ganha um filtro noturno (CSS .mapa-escuro).
+  void escuro;
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19,
+    maxNativeZoom: 19,
+    attribution: '© Esri, OpenStreetMap',
+  }).addTo(mapa);
+  // Nome dos lugares só aparece com o mapa mais perto (igual ao Google)
+  const nomes = () => alvo.classList.toggle('mapa-perto', mapa.getZoom() >= 14);
+  mapa.on('zoomend', nomes);
 
-  const pontos = [];
-  for (const it of comPino) {
+  const posicoes = espalhar(comPino);
+  const pontosMapa = [];
+  const marcar = (it) => {
     const d = it.data;
-    const m = L.marker([d.lat, d.lon], { icon: pino(L, emojiTipo(d.tipo), d.status === 'fomos' ? 'pino-fomos' : 'pino-quero') }).addTo(mapa);
+    const pos = posicoes.get(it.id) || [d.lat, d.lon];
+    const m = L.marker(pos, { icon: pino(L, it, d.status === 'fomos' ? 'pin2-fomos' : 'pin2-quero'), riseOnHover: true }).addTo(mapa);
     m.on('click', () => abrirComoChegar(db.item(it.id) || it, detalhe));
-    pontos.push([d.lat, d.lon]);
+    hidratarFotos(m.getElement() || document.createElement('div'));
+    pontosMapa.push(pos);
+  };
+  comPino.forEach(marcar);
+  for (const p of Object.values(ps)) {
+    L.marker([p.lat, p.lon], { icon: pinoPonto(L, p), zIndexOffset: -100 })
+      .addTo(mapa)
+      .on('click', () => abrirEditarPonto(p.id, () => desenharMapa(container, lista, ctx, { detalhe })));
   }
-  if (!comPino.length) {
+  // Lugares sem pino: procura o endereço (aos poucos) e vai colocando no mapa
+  if (semPino.length) {
+    const aviso = container.querySelector('[data-sem-pino]');
+    completarCoordenadas(semPino).then((achados) => {
+      // Se achou algum, a tela redesenha sozinha com os pinos novos
+      if (aviso?.isConnected && !achados) aviso.textContent = `${semPino.length} sem endereço no mapa`;
+    });
+  }
+  if (!comPino.length && !semPino.length) {
     const aviso = document.createElement('div');
     aviso.className = 'mapa-vazio';
     aviso.innerHTML = '<strong>Nosso mapa ainda tá vazio</strong><span>Os lugares que a gente salvar aparecem aqui.</span>';
     alvo.append(aviso);
   }
-  if (vistaMapa) mapa.setView(vistaMapa.centro, vistaMapa.zoom);
-  else if (pontos.length > 1) mapa.fitBounds(pontos, { padding: [48, 48], maxZoom: 15 });
-  else if (pontos.length === 1) mapa.setView(pontos[0], 15);
-  setTimeout(() => mapa.invalidateSize(), 200);
+  const enquadrar = [...pontosMapa, ...Object.values(ps).map((p) => [p.lat, p.lon])];
+  const posicionar = () => {
+    if (vistaMapa) mapa.setView(vistaMapa.centro, vistaMapa.zoom, { animate: false });
+    else if (enquadrar.length > 1) mapa.fitBounds(enquadrar, { padding: [48, 48], maxZoom: 15, animate: false });
+    else if (enquadrar.length === 1) mapa.setView(enquadrar[0], 15, { animate: false });
+    nomes();
+  };
+  posicionar();
+  mapa._ppMexeu = !!vistaMapa;
+  mapa.on('dragstart', () => (mapa._ppMexeu = true));
+  alvo.addEventListener('wheel', () => (mapa._ppMexeu = true), { passive: true });
+  alvo.addEventListener('touchstart', (e) => e.touches.length > 1 && (mapa._ppMexeu = true), { passive: true });
+  // A caixa do mapa só ganha o tamanho certo depois de aparecer: enquadra de novo
+  setTimeout(() => {
+    if (mapaAtual !== mapa) return;
+    mapa.invalidateSize();
+    if (!mapa._ppMexeu) posicionar();
+  }, 250);
 }
 
 // ---------- sugestões: todos os lugares de comer de Limeira, com filtros
@@ -905,15 +1003,15 @@ export const lugares = criarColecao({
       ],
     },
     { nome: 'endereco', tipo: 'texto', rotulo: 'Endereço', dica: 'preenche sozinho quando escolhe da busca', max: 160 },
-    { nome: 'instagram', tipo: 'texto', rotulo: 'Instagram', dica: 'preenche sozinho quando a gente conhece', placeholder: '@perfil', max: 60 },
-    { nome: 'procurar_insta', tipo: 'html', html: `<button type="button" class="btn btn-suave btn-bloco btn-pequeno btn-insta" data-procurar-insta>${icone('instagram', 17)}<span>Procurar no Instagram</span></button>` },
+    { nome: 'instagram', tipo: 'texto', rotulo: 'Instagram', dica: 'opcional · vira a foto do lugar no mapa', placeholder: '@perfil', max: 60 },
     { nome: 'link', tipo: 'link', rotulo: 'Cardápio ou site', dica: 'opcional', placeholder: 'https://' },
     { nome: 'voltaria', tipo: 'escolha', rotulo: 'Voltaríamos?', opcoes: VOLTARIA, nulo: true, mostrarSe: (v) => v.status === 'fomos' },
     { nome: 'notas', tipo: 'notas', rotulo: 'Nota de cada um', pessoas: PESSOAS, mostrarSe: (v) => v.status === 'fomos' },
     { nome: 'pedir', tipo: 'texto', rotulo: 'O que pedir', dica: 'opcional', placeholder: 'Aquilo que vale a pena', max: 120 },
     { nome: 'comentario', tipo: 'area', rotulo: 'Comentários', linhas: 3 },
-    { nome: 'fotos', tipo: 'fotos', rotulo: 'Fotos', mostrarSe: (v) => v.status === 'fomos' },
+    { nome: 'fotos', tipo: 'fotos', rotulo: 'Fotos', dica: 'a primeira vira a carinha do lugar na lista e no mapa' },
   ],
+  aoAbrirDetalhe: (sheet, it) => preencherTempos(sheet, it),
   filtros: [
     { v: 'quero', l: '📌 Quero ir', fn: (it) => it.data.status !== 'fomos' },
     { v: 'fomos', l: '✅ Fomos', fn: (it) => it.data.status === 'fomos' },
@@ -956,7 +1054,7 @@ export const lugares = criarColecao({
   },
   card: (it) => {
     const d = it.data;
-    return `${thumb(it, emojiTipo(d.tipo), `tipo-${d.tipo}`)}
+    return `${thumbLugar(it)}
       <div class="item-corpo">
         <h3 class="item-titulo">${esc(d.nome)}</h3>
         ${d.endereco ? `<p class="item-sub">${icone('local', 13)} ${esc(d.endereco.replace(/, Limeira - SP$/, ''))}</p>` : ''}
@@ -978,8 +1076,8 @@ export const lugares = criarColecao({
       ${linhaDetalhe('Preço', preco ? `${preco.e} · ${esc(preco.l)} por pessoa` : '')}
       ${linhaDetalhe('Endereço', d.endereco ? esc(d.endereco) : '')}
       <h3 class="grupo-titulo">Como chegar</h3>
+      ${blocoTempos(it)}
       ${botoesRota(d)}
-      ${botaoInstagram(d)}
       ${linhaDetalhe('Cardápio / site', d.link ? `<a href="${esc(d.link)}" target="_blank" rel="noopener">${icone('link', 15)} Abrir</a>` : '')}
       ${linhaDetalhe('Voltaríamos?', rotuloOpcao(VOLTARIA, d.voltaria))}
       ${linhaDetalhe('O que pedir', esc(d.pedir || ''))}

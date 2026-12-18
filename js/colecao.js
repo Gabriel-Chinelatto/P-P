@@ -91,6 +91,7 @@ export function criarColecao(cfg) {
       aoAbrir: (sheet, fechar) => {
         sheet.dataset.itemId = it.id;
         hidratarFotos(sheet);
+        cfg.aoAbrirDetalhe?.(sheet, it, ctx);
         sheet.addEventListener('click', (e) => {
           if (e.target.closest('[data-editar]')) {
             fechar();

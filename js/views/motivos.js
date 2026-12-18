@@ -6,6 +6,7 @@ import { db } from '../db.js';
 import { esc, fmtData, hojeISO, hash, sortear } from '../util.js';
 import { icone, avatar, abrirSheet, comCarregando, toast, celebrar, confirmar } from '../ui.js';
 import { cabecalho } from '../colecao.js';
+import { ideiaMotivo } from '../motivos-ideias.js';
 
 export const CAPACIDADE = 200;
 const COLUNAS = 10;
@@ -122,7 +123,8 @@ export function motivos(el, ctx, { embutido = false } = {}) {
     <section class="card escrever-motivo">
       <h3>${icone('editar', 18)} Um motivo pra ${esc(p.nome)}</h3>
       <form data-form-motivo>
-        <textarea name="texto" rows="3" maxlength="280" placeholder="Eu te amo porque…"></textarea>
+        <textarea name="texto" rows="3" maxlength="280" placeholder="${esc(ideiaMotivo(ctx.eu.slug, p.slug))}…" data-ideia-motivo></textarea>
+        <button type="button" class="btn-ideia-motivo" data-outra-ideia>💡 Outra ideia</button>
         <button type="submit" class="btn btn-suave btn-bloco">Colocar no potinho 🫙</button>
       </form>
     </section>
@@ -145,6 +147,15 @@ export function motivos(el, ctx, { embutido = false } = {}) {
   if (!visto) localStorage.setItem(chaveVisto, new Date().toISOString());
 
   el.onclick = (e) => {
+    if (e.target.closest('[data-outra-ideia]')) {
+      const t = el.querySelector('[data-ideia-motivo]');
+      const atual = t.placeholder.replace(/…$/, '');
+      t.placeholder = `${ideiaMotivo(ctx.eu.slug, p.slug, atual)}…`;
+      t.classList.remove('trocou');
+      void t.offsetWidth;
+      t.classList.add('trocou');
+      return;
+    }
     if (e.target.closest('[data-acao="tirar"]')) {
       const m = novos.length ? sortear(novos) : sortear(meus);
       revelar(m, ctx);
