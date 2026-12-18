@@ -1,7 +1,7 @@
 // Service worker do P&P: deixa o app abrir rápido, funcionar com internet fraca
 // e mostra as notificações no celular (push).
 // Ao publicar uma versão nova, aumente o número abaixo.
-const VERSAO = 'pp-v1.9.4';
+const VERSAO = 'pp-v1.10.0';
 
 const ARQUIVOS = [
   './',
@@ -24,6 +24,9 @@ const ARQUIVOS = [
   'js/retrospectiva.js',
   'js/motivos-ideias.js',
   'js/lugares-extra.js',
+  'js/backup.js',
+  'js/adicionar.js',
+  'js/espaco.js',
   'icons/xuxu.png',
   'js/views/inicio.js',
   'js/views/roleta.js',

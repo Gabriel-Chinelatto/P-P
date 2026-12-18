@@ -404,6 +404,23 @@ export const db = {
       if (!sb) sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: CHAVE_SESSAO, storage: armazenamento },
       });
+      // Veio do link "esqueci a senha" do e-mail? O Supabase devolve a sessão no endereço (#access_token…&type=recovery)
+      const h = new URLSearchParams(location.hash.replace(/^#\/?/, ''));
+      if (h.get('type') === 'recovery' && h.get('access_token') && h.get('refresh_token')) {
+        history.replaceState(null, '', location.pathname + location.search);
+        const { error } = await sb.auth.setSession({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token') });
+        if (!error) this.trocandoSenha = true;
+      } else if (new URLSearchParams(location.search).get('code')) {
+        // Mesmo link, no formato novo (?code=…)
+        const code = new URLSearchParams(location.search).get('code');
+        history.replaceState(null, '', location.pathname);
+        const { error } = await sb.auth.exchangeCodeForSession(code);
+        if (!error) this.trocandoSenha = true;
+        else this.erroLink = 'Abre o link no mesmo aparelho em que você pediu, ou peça outro em "Esqueci a senha".';
+      } else if (h.get('error_code') || h.get('error_description')) {
+        history.replaceState(null, '', location.pathname + location.search);
+        this.erroLink = /expired|invalid/i.test(h.get('error_description') || '') ? 'Esse link já venceu ou já foi usado. Peça outro em "Esqueci a senha".' : 'Não deu certo com esse link. Peça outro em "Esqueci a senha".';
+      }
       await carregarNuvem();
       await recomecarSePreciso();
     } else {
@@ -458,6 +475,29 @@ export const db = {
     marcarReset();
     marcarQueEntrou();
     return { confirmar: false };
+  },
+
+  /** "Esqueci a senha": manda um e-mail com o link para criar uma senha nova. */
+  async pedirNovaSenha(email) {
+    if (!nuvem) throw new Error('No modo de teste qualquer senha serve 😉');
+    const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + location.pathname });
+    if (error) throw new Error(traduzirErro(error));
+  },
+
+  /** Grava a senha nova (depois de abrir o link do e-mail, ou nos Ajustes). */
+  async trocarSenha(senha) {
+    if (!nuvem) return;
+    const { error } = await sb.auth.updateUser({ password: senha });
+    if (error) throw new Error(/different from the old/i.test(error.message || '') ? 'A senha nova precisa ser diferente da antiga.' : traduzirErro(error));
+    this.trocandoSenha = false;
+  },
+
+  /** Quanto as fotos ocupam no Storage (bytes). null se não der pra saber. */
+  async usoFotos() {
+    if (!nuvem) return null;
+    const { data, error } = await sb.rpc('uso_fotos');
+    if (error) return null;
+    return Number(data) || 0;
   },
 
   async entrarDemo(slug) {
@@ -634,7 +674,8 @@ export const db = {
   },
 
   /** Envia uma foto (já reduzida) e devolve a referência para guardar no item. */
-  async enviarFoto(arquivo, { max = 1600, qualidade = 0.82 } = {}) {
+  // 1280 px e 0,76 de qualidade: no celular fica igual, e cada foto pesa ~3x menos que antes (o grátis tem 1 GB)
+  async enviarFoto(arquivo, { max = 1280, qualidade = 0.76 } = {}) {
     if (!nuvem) {
       const blob = await comprimirImagem(arquivo, Math.min(max, 900), 0.72);
       return blobParaDataURL(blob);

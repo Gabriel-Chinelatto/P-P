@@ -282,6 +282,23 @@ drop policy if exists "pp fotos apagar" on storage.objects;
 create policy "pp fotos apagar" on storage.objects for delete to authenticated
   using (bucket_id = 'fotos' and public.eh_membro() and owner_id = auth.uid()::text);
 
+-- Quanto as fotos ocupam (o plano grátis tem 1 GB). Só o total, nunca as fotos.
+create or replace function public.uso_fotos()
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case when public.eh_membro()
+    then coalesce(sum((o.metadata->>'size')::bigint), 0)
+    else 0 end
+  from storage.objects o
+  where o.bucket_id = 'fotos';
+$$;
+revoke execute on function public.uso_fotos() from public, anon;
+grant execute on function public.uso_fotos() to authenticated;
+
 -- ---------------------------------------------------------------- tempo real (sincroniza na hora)
 do $$
 begin

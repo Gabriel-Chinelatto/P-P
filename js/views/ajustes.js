@@ -2,13 +2,15 @@
 
 import { db } from '../db.js';
 import { esc, fmtData, hojeISO } from '../util.js';
-import { icone, avatar, toast, confirmar, comCarregando, celebrar, hidratarFotos} from '../ui.js';
+import { icone, avatar, toast, confirmar, comCarregando, celebrar, hidratarFotos, abrirSheet } from '../ui.js';
+import { abrirCopia } from '../backup.js';
+import { barraEspaco, usoGuardado, verificarEspaco } from '../espaco.js';
 import { cabecalho } from '../colecao.js';
 import { aplicarTema } from '../tema.js';
 import { ativarNotificacoes, pushAtivo, suportaPush } from '../eventos.js';
 import { LUGARES_LIMEIRA } from '../dados.js';
 
-const VERSAO = '1.9.4';
+const VERSAO = '1.10';
 
 function instalado() {
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -37,7 +39,7 @@ export function ajustes(el, ctx) {
     <h3 class="grupo-titulo">Notificações</h3>
     <section class="card lista-ajustes">
       <button type="button" class="ajuste-linha ajuste-botao" data-acao="push">${icone('sino', 18)}<span>${pushAtivo() ? '✅ Notificações no celular ligadas' : 'Ligar notificações no celular'}</span>${pushAtivo() ? '' : icone('seta', 16)}</button>
-      <p class="texto-2 pequeno ajuste-nota">Tudo o que ${esc(p.nome)} fizer aqui chega pra você ${suportaPush() ? 'como notificação, igual mensagem' : 'quando abrir o app'}. No iPhone, precisa estar instalado na Tela de Início.</p>
+      <p class="texto-2 pequeno ajuste-nota">${suportaPush() ? `No celular chega só o que é importante: P&amp;P Real, cartinha, potinho, pergunta, reação e comentário. O resto (lugar, hobby, filme…) fica no sino 🔔 pra quando você abrir. Das 23h às 8h, silêncio.` : `As novidades ${p.slug === 'amanda' ? 'da' : 'do'} ${esc(p.nome)} aparecem quando você abrir o app.`} No iPhone, precisa estar instalado na Tela de Início.</p>
     </section>
 
     <h3 class="grupo-titulo">Aparência</h3>
@@ -81,9 +83,11 @@ export function ajustes(el, ctx) {
         : ''
     }
 
-    <h3 class="grupo-titulo">Dados</h3>
+    <h3 class="grupo-titulo">Nossas memórias</h3>
     <section class="card lista-ajustes">
-      <button type="button" class="ajuste-linha ajuste-botao" data-acao="exportar">${icone('baixar', 18)}<span>Baixar uma cópia de tudo</span>${icone('seta', 16)}</button>
+      ${db.nuvem ? `<div class="ajuste-espaco" data-espaco>${barraEspaco(usoGuardado())}</div>` : ''}
+      <button type="button" class="ajuste-linha ajuste-botao" data-acao="exportar">${icone('baixar', 18)}<span>Baixar nossas memórias<small class="ajuste-sub">${ultimaCopia()}</small></span>${icone('seta', 16)}</button>
+      ${db.nuvem ? `<button type="button" class="ajuste-linha ajuste-botao" data-acao="senha">${icone('cadeado', 18)}<span>Trocar minha senha</span>${icone('seta', 16)}</button>` : ''}
       <button type="button" class="ajuste-linha ajuste-botao" data-acao="recarregar">${icone('atualizar', 18)}<span>Sincronizar agora</span>${icone('seta', 16)}</button>
       ${
         !db.nuvem
@@ -99,6 +103,13 @@ export function ajustes(el, ctx) {
   </div>`;
 
   hidratarFotos(el);
+
+  // Espaço das fotos: sempre atualizado ao abrir os Ajustes
+  if (db.nuvem)
+    verificarEspaco({ forcar: true }).then((uso) => {
+      const box = el.querySelector('[data-espaco]');
+      if (box && uso) box.innerHTML = barraEspaco(uso);
+    });
 
   el.onclick = async (e) => {
     const t = e.target.closest('[data-tema]');
@@ -137,18 +148,9 @@ export function ajustes(el, ctx) {
         location.reload();
       }
     } else if (acao === 'exportar') {
-      const blob = new Blob([JSON.stringify(db.exportar(), null, 2)], { type: 'application/json' });
-      const nome = `pp-backup-${hojeISO()}.json`;
-      const arquivo = new File([blob], nome, { type: 'application/json' });
-      if (navigator.canShare?.({ files: [arquivo] })) {
-        navigator.share({ files: [arquivo], title: 'Backup do P&P' }).catch(() => {});
-      } else {
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = nome;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-      }
+      abrirCopia();
+    } else if (acao === 'senha') {
+      abrirTrocarSenha();
     } else if (acao === 'recarregar') {
       comCarregando(a, async () => {
         await db.recarregar(true);
@@ -204,6 +206,37 @@ export function ajustes(el, ctx) {
       toast('Salvo');
     });
   };
+}
+
+function ultimaCopia() {
+  const c = localStorage.getItem('pp-ultima-copia');
+  return c ? `Última cópia neste celular: ${fmtData(c.slice(0, 10), { curto: true })}` : 'Fotos, cartinhas e tudo mais num arquivo';
+}
+
+function abrirTrocarSenha() {
+  abrirSheet({
+    titulo: '🔑 Trocar minha senha',
+    classe: 'sheet-pequeno',
+    html: `<form class="form-senha" data-form-senha>
+        <input type="password" name="senha" autocomplete="new-password" minlength="6" placeholder="Senha nova (mínimo 6)">
+        <input type="password" name="senha2" autocomplete="new-password" minlength="6" placeholder="Repita a senha nova">
+        <button type="submit" class="btn btn-primario btn-bloco">Salvar senha nova</button>
+      </form>`,
+    aoAbrir: (sheet, fechar) => {
+      sheet.querySelector('[data-form-senha]').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const s = f.elements.senha.value;
+        if (s.length < 6) return toast('A senha precisa ter pelo menos 6 caracteres', 'erro');
+        if (s !== f.elements.senha2.value) return toast('As duas senhas não estão iguais', 'erro');
+        comCarregando(f.querySelector('button'), async () => {
+          await db.trocarSenha(s);
+          fechar();
+          toast('Senha trocada 🔑');
+        });
+      });
+    },
+  });
 }
 
 async function preencherExemplos(ctx) {

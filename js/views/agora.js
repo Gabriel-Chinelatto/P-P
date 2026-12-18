@@ -209,7 +209,7 @@ function previaEPostar(fotos, ctx, tentativa = 1) {
         if (!b) return;
         await comCarregando(b, async () => {
           const est = estadoAgora(ctx);
-          const [traseira, frontal] = await Promise.all([db.enviarFoto(fotos.traseira, { max: 1440, qualidade: 0.8 }), db.enviarFoto(fotos.frontal, { max: 900, qualidade: 0.8 })]);
+          const [traseira, frontal] = await Promise.all([db.enviarFoto(fotos.traseira, { max: 1280, qualidade: 0.74 }), db.enviarFoto(fotos.frontal, { max: 720, qualidade: 0.74 })]);
           const atraso = Math.max(0, Math.round((Date.now() - est.hora.getTime()) / 60000));
           await db.adicionar('foto_dia', {
             dia: est.dia,

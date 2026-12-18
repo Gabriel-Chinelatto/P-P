@@ -95,7 +95,15 @@ function gerar(acao, kind, antes, depois) {
   if (!texto) return null;
   // Recadinhos sobre o que o outro escreveu vão para o autor
   const para = kind === 'carta' && acao === 'editar' ? db.slugDe(depois) : undefined;
-  return { texto, emoji, rota: ROTAS[kind] || 'inicio', ...(para ? { para } : {}) };
+  return { texto, emoji, rota: ROTAS[kind] || 'inicio', push: vaiProCelular(acao, kind), ...(para ? { para } : {}) };
+}
+
+// Notificação no celular só do que é pra pessoa e pede resposta. O resto (lugar, hobby, filme…)
+// aparece no sino e no resumo quando abre o app. A função "notificar" respeita o campo push.
+const PUSH_AO_CRIAR = new Set(['carta', 'motivo', 'resposta', 'foto_dia', 'reacao', 'comentario', 'pergunta_extra', 'retrospectiva']);
+const PUSH_AO_EDITAR = new Set(['carta', 'motivo']); // "abri sua cartinha", "tirei um papelzinho"
+function vaiProCelular(acao, kind) {
+  return acao === 'criar' ? PUSH_AO_CRIAR.has(kind) : PUSH_AO_EDITAR.has(kind);
 }
 
 db.definirGeradorEventos(gerar);

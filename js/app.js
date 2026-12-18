@@ -19,6 +19,9 @@ import { motivosNovos } from './views/motivos.js';
 import { nomeModulo } from './nomes.js';
 import { montarXuxu, esconderBolhaXuxu } from './xuxu.js';
 import { avisarRetrospectiva } from './retrospectiva.js';
+import { abrirAdicionar } from './adicionar.js';
+import { novaSenha } from './views/login.js';
+import { verificarEspaco } from './espaco.js';
 
 const ROTAS = { inicio, hobbies, roleta, agora, calendario, cantinho, sonhos, filmes, lugares, presentes, receitas, datas, ajustes };
 // Endereços antigos continuam funcionando
@@ -32,7 +35,7 @@ const APELIDOS = {
 const ABAS = [
   ['inicio', 'inicio', () => 'Início'],
   ['calendario', 'calendario', () => 'Calendário'],
-  ['roleta', 'roleta', () => 'Roleta'],
+  ['novo', 'add', () => 'Adicionar'], // botão do meio: adicionar rápido (a roleta foi pro Início)
   ['agora', 'agora', () => nomeModulo('agora').titulo],
   ['cantinho', 'carta', () => 'Cantinho'],
 ];
@@ -69,8 +72,14 @@ function montarCasca() {
     <main id="view" class="view" tabindex="-1"></main>
     <nav class="tabbar" aria-label="Navegação principal">
       ${ABAS.map(
-        ([rota, ic, nome]) => `<a href="#/${rota}" class="tab ${rota === 'roleta' ? 'tab-roleta' : ''}" data-tab="${rota}" aria-label="${nome()}">
-          <span class="tab-icone">${icone(ic, rota === 'roleta' ? 26 : 24)}</span>
+        ([rota, ic, nome]) =>
+          rota === 'novo'
+            ? `<button type="button" class="tab tab-roleta tab-novo" data-tab="novo" aria-label="Adicionar">
+                <span class="tab-icone">${icone(ic, 28)}</span>
+                <span class="tab-nome">${nome()}</span>
+              </button>`
+            : `<a href="#/${rota}" class="tab" data-tab="${rota}" aria-label="${nome()}">
+          <span class="tab-icone">${icone(ic, 24)}</span>
           <span class="tab-nome">${nome().length > 11 ? nome().slice(0, 10) + '…' : nome()}</span>
           <span class="tab-badge" hidden></span>
         </a>`
@@ -89,6 +98,7 @@ function atualizarBadges(ctx) {
   };
   document.querySelectorAll('.tab').forEach((t) => {
     const b = t.querySelector('.tab-badge');
+    if (!b) return;
     const n = contas[t.dataset.tab];
     b.hidden = !n;
     b.textContent = n || '';
@@ -133,7 +143,7 @@ function render({ manterRolagem = false } = {}) {
   if (manterRolagem && mesma) window.scrollTo(0, y);
   else window.scrollTo(0, 0);
 
-  const abaAtiva = ABAS.some(([r]) => r === base) ? base : ['hobbies', 'sonhos', 'filmes', 'lugares', 'receitas', 'presentes', 'ajustes'].includes(base) ? 'inicio' : base === 'datas' ? 'calendario' : 'inicio';
+  const abaAtiva = ABAS.some(([r]) => r === base) ? base : ['hobbies', 'sonhos', 'filmes', 'lugares', 'receitas', 'presentes', 'ajustes', 'roleta'].includes(base) ? 'inicio' : base === 'datas' ? 'calendario' : 'inicio';
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('ativa', t.dataset.tab === abaAtiva));
   esconderBolhaXuxu(base === 'agora');
   atualizarBadges(ctx);
@@ -180,6 +190,11 @@ document.addEventListener('click', (e) => {
     else location.hash = '#/inicio';
   }
   const tab = e.target.closest('.tab');
+  if (tab?.dataset.tab === 'novo') {
+    e.preventDefault();
+    abrirAdicionar(contexto());
+    return;
+  }
   if (tab) {
     navegou = true;
     vibrar(8);
@@ -238,11 +253,13 @@ function entrar() {
   esconderSplash();
   montarXuxu();
   setTimeout(avisarRetrospectiva, 1800);
+  setTimeout(verificarEspaco, 4000);
   if (!entrou) {
     entrou = true;
     // Avisos na hora: tudo o que o outro fizer aparece num balãozinho
     db.aoNovoEvento((novos) => {
-      for (const ev of novos.slice(-3)) mostrarBanner(ev);
+      // Balão na hora só do que é importante (o resto fica no sino, igual às notificações do celular)
+      for (const ev of novos.slice(-3)) if (ev.data?.push !== false) mostrarBanner(ev);
     });
   }
   agendarAlertaAgora(avisarHoraReal);
@@ -275,7 +292,11 @@ async function iniciar() {
     return;
   }
   db.aoMudar(agendarRender);
-  if (db.eu) entrar();
+  if (db.eu && db.trocandoSenha) {
+    // Veio do link do e-mail: primeiro cria a senha nova, depois entra
+    esconderSplash();
+    novaSenha(app, entrar);
+  } else if (db.eu) entrar();
   else {
     numeroNoIcone(0);
     login(app, entrar);

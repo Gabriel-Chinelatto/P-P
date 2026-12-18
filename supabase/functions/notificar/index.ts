@@ -35,6 +35,16 @@ Deno.serve(async (req) => {
   const item = corpo?.record;
   if (!item || item.kind !== 'evento') return new Response('ignorado');
 
+  // Só o que é importante vai pro celular (o app marca push: false no resto: lugar, hobby, filme…).
+  // Eventos antigos, sem o campo, usam a mesma lista.
+  const IMPORTANTES = ['carta', 'motivo', 'resposta', 'foto_dia', 'reacao', 'comentario', 'pergunta_extra', 'retrospectiva'];
+  const importante = item.data?.push ?? IMPORTANTES.includes(item.data?.ref_kind);
+  if (!importante) return new Response('só no app');
+
+  // Silêncio das 23h às 8h (horário de Brasília): fica no sino, sem acordar ninguém.
+  const hora = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+  if (hora >= 23 || hora < 8) return new Response('silêncio da noite');
+
   const { data: perfis } = await sb.from('perfis').select('id, slug, nome');
   const autor = perfis?.find((p) => p.id === item.created_by);
   const para = perfis?.find((p) => p.slug === item.data?.para) ?? perfis?.find((p) => p.id !== item.created_by);

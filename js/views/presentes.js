@@ -83,19 +83,7 @@ export function presentes(el, ctx) {
     }
     if (e.target.closest('[data-link], img[data-ampliar]')) return;
     if (e.target.closest('[data-acao="ideias-xuxu"]')) return ideiasXuxu(p);
-    if (e.target.closest('[data-acao="novo"]')) {
-      abrirFormulario({
-        titulo: 'Novo desejo',
-        campos: campos().filter((c) => c.nome !== 'ganhei'),
-        valores: { prioridade: 2 },
-        textoSalvar: 'Adicionar',
-        aoSalvar: async (v) => {
-          await db.adicionar('presente', { ...v, dono: ctx.eu.slug, ganhei: false });
-          toast('Desejo anotado 🎁');
-        },
-      });
-      return;
-    }
+    if (e.target.closest('[data-acao="novo"]')) return novoDesejo(ctx);
     const rs = e.target.closest('[data-reservar]');
     if (rs) {
       vibrar();
@@ -137,6 +125,20 @@ export function presentes(el, ctx) {
       });
     }
   };
+}
+
+/** Formulário de desejo novo (também abre pelo botão "+" da barra). */
+export function novoDesejo(ctx) {
+  abrirFormulario({
+    titulo: 'Novo desejo',
+    campos: campos().filter((c) => c.nome !== 'ganhei'),
+    valores: { prioridade: 2 },
+    textoSalvar: 'Adicionar',
+    aoSalvar: async (v) => {
+      await db.adicionar('presente', { ...v, dono: ctx.eu.slug, ganhei: false });
+      toast('Desejo anotado 🎁');
+    },
+  });
 }
 
 function ideiasXuxu(p) {
